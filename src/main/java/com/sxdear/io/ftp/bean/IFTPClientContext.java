@@ -1,6 +1,8 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.domain.FtpClientProperties;
+import io.netty.util.concurrent.DefaultThreadFactory;
+import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.pool2.BasePooledObjectFactory;
 import org.apache.commons.pool2.DestroyMode;
 import org.apache.commons.pool2.PooledObject;
@@ -9,14 +11,25 @@ import org.apache.commons.pool2.impl.GenericObjectPool;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class IFTPClientContext {
 
     private static final Map<String, GenericObjectPool<IFTPClient>> FTP_CLIENT_FACTORY_POOLS = new ConcurrentHashMap<>();
     private static final GenericObjectPoolConfig<IFTPClient> defaultPoolConfig;
+    private static final ThreadPoolExecutor executors = new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
+            Runtime.getRuntime().availableProcessors() << 2,
+            30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(2048),
+            new DefaultThreadFactory("device-file-upload-to-minio"),
+            new ThreadPoolExecutor.DiscardOldestPolicy()
+    );
 
     static {
         defaultPoolConfig = new GenericObjectPoolConfig<>();
@@ -51,12 +64,12 @@ public class IFTPClientContext {
 
                     @Override
                     public IFTPClient create() throws Exception {
-                        IFTPClient client = new IFTPClient();
-                        client.connect(host);
+                        IFTPClient client = new IFTPClient(properties, executors);
+                        client.connect(properties.getAddress(), properties.getPort());
                         client.login(properties.getUsername(), properties.getPassword());
-                        client.setFileType(IFTPClient.BINARY_FILE_TYPE);
-                        client.setControlEncoding(properties.getEncoding());
-                        client.enterLocalPassiveMode();
+                        client.setFileType(FTP.BINARY_FILE_TYPE);
+                        client.setControlEncoding(StandardCharsets.UTF_8.displayName());
+                        properties.getMode().setMode(client);
                         client.setBufferSize(1024 * 1024);
                         return client;
                     }

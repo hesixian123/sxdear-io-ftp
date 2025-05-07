@@ -1,13 +1,15 @@
 package com.sxdear.io.ftp;
 
+import com.sxdear.io.ftp.bean.IFTPClient;
+import com.sxdear.io.ftp.bean.IFTPClientContext;
 import com.sxdear.io.ftp.bean.IMinioClient;
+import com.sxdear.io.ftp.domain.FtpClientProperties;
 import io.minio.*;
 import io.minio.http.Method;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
-import org.apache.commons.net.ftp.FTPReply;
+import org.apache.commons.pool2.impl.GenericObjectPool;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -38,18 +40,29 @@ public class Demo {
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
-    public static void test() throws IOException {
-        FTPClient client = new FTPClient();
-        client.connect(IP, PORT);
-        client.login(USERNAME, PASSWORD);
-        client.setFileType(FTPClient.BINARY_FILE_TYPE);
-        client.setControlEncoding(String.valueOf(StandardCharsets.UTF_8));
-        client.enterLocalPassiveMode();
-        boolean completion = FTPReply.isPositiveCompletion(client.getReplyCode());
-        System.out.println("是否连接：" + completion);
+    public static void test() throws Exception {
+        FtpClientProperties ftpClientProperties = new FtpClientProperties();
+        ftpClientProperties.setAddress(IP);
+        ftpClientProperties.setPort(PORT);
+        ftpClientProperties.setUsername(USERNAME);
+        ftpClientProperties.setPassword(PASSWORD);
+        ftpClientProperties.setEncoding(StandardCharsets.ISO_8859_1.name());
+        ftpClientProperties.setMode(FtpClientProperties.Mode.PASV);
+
+        GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolFactory(ftpClientProperties);
+        IFTPClient client = ftpClientPoolFactory.borrowObject();
+
+//        FTPClient client = new FTPClient();
+//        client.connect(IP, PORT);
+//        client.login(USERNAME, PASSWORD);
+//        client.setFileType(FTPClient.BINARY_FILE_TYPE);
+//        client.setControlEncoding(String.valueOf(StandardCharsets.UTF_8));
+//        client.enterLocalPassiveMode();
+//        boolean completion = FTPReply.isPositiveCompletion(client.getReplyCode());
+//        System.out.println("是否连接：" + completion);
 
         // 获取指定目录文件列表
-        client.changeWorkingDirectory("/");
+        client.changeWorkingDirectory("/home");
         FTPFile[] files = client.listFiles();
         System.out.println("文件数："+files.length);
         for (FTPFile file : files) {
@@ -66,12 +79,16 @@ public class Demo {
         for (String filename : filenames) {
             String remotePath = BASE_PATH + filename;
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(Files.newOutputStream(Paths.get(DOWNLOAD_PATH + filename)))) {
-                boolean isSuccess = client.retrieveFile(encodePath(remotePath), bufferedOutputStream);
-                if (isSuccess) {
-                    System.out.println("下载成功：" + filename);
-                } else {
-                    System.err.println("下载失败：" + filename +"，code = " + client.getReplyCode() + ", cause = " + client.getReplyString());
-                }
+//                boolean isSuccess = client.retrieveFile(encodePath(remotePath), bufferedOutputStream);
+                System.out.println("下载："+filename);
+                client.downloadFile(remotePath, bufferedOutputStream);
+//                boolean isSuccess = client.downloadPartFile(encodePath(remotePath), bufferedOutputStream);
+//                if (isSuccess) {
+//                    System.out.println("下载成功：" + filename);
+//                } else {
+//                    System.err.println("下载失败：" + filename +"，code = " + client.getReplyCode() + ", cause = " + client.getReplyString());
+//                }
+
             }
         }
 
@@ -168,7 +185,7 @@ public class Demo {
         Path downloadPath = Path.of(DOWNLOAD_PATH, Paths.get(minioFilePath).getFileName().toString());
         try {
 //            downloadMinio(downloadMinioFilePath);
-            minioClient.download(minioFilePath, downloadPath.toString());
+//            minioClient.download(minioFilePath, downloadPath.toString());
         } catch (Exception e) {
             throw new RuntimeException(e);
         }

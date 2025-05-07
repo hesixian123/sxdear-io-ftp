@@ -1,5 +1,6 @@
 package com.sxdear.io.ftp.bean;
 
+import com.sxdear.io.ftp.domain.FtpClientProperties;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
@@ -8,23 +9,36 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.pool2.impl.GenericObjectPool;
 
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Slf4j
 public class IFTPClient extends FTPClient {
 
-    private Charset pathEncoding = StandardCharsets.ISO_8859_1;
+    private final ThreadPoolExecutor threadPool;
+    private final FtpClientProperties properties;
+    private static final long baseSize = 1024 * 1024;
 
-    public void setPathEncoding(Charset pathEncoding) {
-        this.pathEncoding = pathEncoding;
+    public IFTPClient(FtpClientProperties properties, ThreadPoolExecutor threadPool) {
+        this.properties = properties;
+        this.threadPool = threadPool;
     }
+
+
 
     /**
      * 获取指定目录文件列表
@@ -124,6 +138,92 @@ public class IFTPClient extends FTPClient {
         }
     }
 
+    public void downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
+        try {
+            FTPFile file = this.mlistFile(downloadPath);
+
+            CountDownLatch latch = new CountDownLatch(threadPool.getCorePoolSize());
+            AtomicReference<Exception> errorRef = new AtomicReference<>();
+
+            if (Objects.nonNull(file) && file.getSize() > 0) {
+                long chunkSize = calculateChunkSize(file.getSize());
+                List<Future<?>> futures = new ArrayList<>();
+                for (int i = 0; i < threadPool.getCorePoolSize(); i++) {
+                    final long startPoint = i * chunkSize;
+                    final long endPoint = (i == threadPool.getCorePoolSize() - 1) ? file.getSize() - 1: (i + 1) * chunkSize - 1;
+                    futures.add(
+                            threadPool.submit(
+                                    () -> {
+                                        try {
+                                            downloadChunk(downloadPath, outputStream, startPoint, endPoint);
+                                        } catch (Exception e) {
+                                            log.error("Download part file exception.", e);
+                                            errorRef.compareAndSet(null, e);
+                                        } finally {
+                                            latch.countDown();
+                                        }
+                                    }
+                            )
+                    );
+                }
+            } else {
+                for (int i = 0; i < threadPool.getCorePoolSize(); i++) {
+                    latch.countDown();
+                }
+            }
+
+            latch.await();
+
+            if (errorRef.get() != null) {
+                throw new IFTPException("分片下载失败", errorRef.get());
+            }
+            outputStream.flush();
+
+
+
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void downloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
+        GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolFactory(properties);
+        try {
+            IFTPClient iftpClient = ftpClientPoolFactory.borrowObject();
+            try (InputStream inputStream = iftpClient.retrieveFileStream(downloadPath)){
+                if (Objects.nonNull(inputStream)) {
+                    byte[] buffer = new byte[1024 * 8];
+                    int bytesRead;
+                    long remaining = endPoint - startPoint +1;
+                    while (remaining > 0 && (bytesRead = inputStream.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
+                        synchronized (outputStream) {
+                            outputStream.write(buffer, 0, bytesRead);
+                        }
+                        remaining -= bytesRead;
+                    }
+                }
+
+                if (!iftpClient.completePendingCommand()) {
+                    log.error("Download chunk failed. path = {}, cause = {}", downloadPath, iftpClient.getReplyString());
+                }
+            }
+
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * 动态计算分片大小
+     * @param fileSize 文件大小
+     * @return 分片大小
+     */
+    private long calculateChunkSize(long fileSize) {
+        return Math.min(Math.max(fileSize / threadPool.getCorePoolSize(), baseSize), 10 * baseSize);
+    }
+
     /**
      * 从输入流上传文件到 ftp 服务
      * @param uploadPath 上传路径
@@ -190,7 +290,16 @@ public class IFTPClient extends FTPClient {
     }
 
 
+    /**
+     * 路径编码
+     * @param filePath 文件路径
+     * @return 编码后路径
+     */
     private String encodePath(String filePath) {
-        return new String(filePath.getBytes(StandardCharsets.UTF_8), this.pathEncoding);
+        return new String(filePath.getBytes(StandardCharsets.UTF_8), Charset.forName(properties.getEncoding()));
+    }
+
+    public ExecutorService getThreadPool() {
+        return threadPool;
     }
 }

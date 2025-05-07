@@ -1,8 +1,12 @@
 package com.sxdear.io.ftp.domain;
 
+import com.sxdear.io.ftp.bean.IFTPClient;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.apache.commons.lang3.StringUtils;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * FTP 客户端连接配置
@@ -52,7 +56,7 @@ public class FtpClientProperties {
     /**
      * 连接模式，主动模式（ACTV）、被动模式（默认，PASV）
      */
-    private String mode;
+    private Mode mode;
 
     public static class Label {
 
@@ -65,5 +69,31 @@ public class FtpClientProperties {
          * 标签名称
          */
         private String name;
+    }
+
+    public String getEncoding() {
+        return StringUtils.isBlank(encoding) ? StandardCharsets.ISO_8859_1.displayName() : encoding;
+    }
+
+    public interface SetMode {
+
+        void setMode(IFTPClient client);
+    }
+
+    public enum Mode implements SetMode {
+
+        ACTV {
+            @Override
+            public void setMode(IFTPClient client) {
+                client.enterLocalActiveMode();
+            }
+        },
+
+        PASV {
+            @Override
+            public void setMode(IFTPClient client) {
+                client.enterLocalPassiveMode();
+            }
+        }
     }
 }
