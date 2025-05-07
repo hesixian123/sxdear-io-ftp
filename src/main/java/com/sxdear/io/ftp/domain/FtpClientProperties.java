@@ -1,0 +1,69 @@
+package com.sxdear.io.ftp.domain;
+
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
+
+/**
+ * FTP 客户端连接配置
+ */
+@Getter
+@Setter
+@ToString
+public class FtpClientProperties {
+
+    private Integer id;
+
+    /**
+     * 连接名称
+     */
+    private String clientName;
+
+    /**
+     * 分组标签，类似于关键字搜索
+     */
+    private Label labelId;
+
+    /**
+     * 连接地址，IP 或域名
+     */
+    private String address;
+
+    /**
+     * 端口号，通常为 21
+     */
+    private Integer port;
+
+    /**
+     * 用户名
+     */
+    private String username;
+
+    /**
+     * 密码，需要加密
+     */
+    private String password;
+
+    /**
+     * 连接编码，通常为 UTF-8
+     */
+    private String encoding;
+
+    /**
+     * 连接模式，主动模式（ACTV）、被动模式（默认，PASV）
+     */
+    private String mode;
+
+    public static class Label {
+
+        /**
+         * 标签ID
+         */
+        private Integer id;
+
+        /**
+         * 标签名称
+         */
+        private String name;
+    }
+}
