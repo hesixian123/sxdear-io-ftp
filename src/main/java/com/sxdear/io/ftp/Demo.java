@@ -154,7 +154,7 @@ public class Demo {
 
                 try (BufferedInputStream bufferedInputStream = new BufferedInputStream(new ByteArrayInputStream(memory.toByteArray()))){
 //                    String uploadMinioPath = uploadMinio(uploadSourceFilePath, bufferedInputStream);
-                    String uploadMinioPath = minioClient.upload(uploadSourceFilePath, bufferedInputStream);
+                    String uploadMinioPath = minioClient.multipartUpload(uploadSourceFilePath, bufferedInputStream);
                     System.out.println(uploadMinioPath);
                 } catch (Exception e) {
                     throw new RuntimeException(e);
