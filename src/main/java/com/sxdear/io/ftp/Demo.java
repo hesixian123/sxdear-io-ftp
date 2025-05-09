@@ -35,8 +35,8 @@ public class Demo {
 
     private static final String BASE_PATH = "/home/";
 
-    private static final String DOWNLOAD_PATH = "C:\\Users\\Administrator\\Desktop\\download\\";
-    private static final String LOCAL_UPLOAD_FILE_PATH = "C:\\Users\\Administrator\\Desktop\\abcd.txt";
+    private static final String DOWNLOAD_PATH = "C:\\Users\\19740\\Desktop\\download";
+    private static final String LOCAL_UPLOAD_FILE_PATH = "C:\\Users\\19740\\Desktop\\download\\abcd.txt";
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -81,7 +81,7 @@ public class Demo {
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(Files.newOutputStream(Paths.get(DOWNLOAD_PATH + filename)))) {
 //                boolean isSuccess = client.retrieveFile(encodePath(remotePath), bufferedOutputStream);
                 System.out.println("下载："+filename);
-                client.downloadFile(remotePath, bufferedOutputStream);
+                client.downloadPartFile(remotePath, bufferedOutputStream);
 //                boolean isSuccess = client.downloadPartFile(encodePath(remotePath), bufferedOutputStream);
 //                if (isSuccess) {
 //                    System.out.println("下载成功：" + filename);

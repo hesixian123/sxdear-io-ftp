@@ -1,12 +1,15 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.domain.FtpClientProperties;
+import com.sxdear.io.ftp.exceptions.IFTPException;
 import io.netty.util.concurrent.DefaultThreadFactory;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.pool2.BasePooledObjectFactory;
 import org.apache.commons.pool2.DestroyMode;
 import org.apache.commons.pool2.PooledObject;
 import org.apache.commons.pool2.impl.DefaultPooledObject;
+import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
 import org.apache.commons.pool2.impl.GenericObjectPool;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 
@@ -14,6 +17,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -23,27 +28,46 @@ public class IFTPClientContext {
 
     private static final Map<String, GenericObjectPool<IFTPClient>> FTP_CLIENT_FACTORY_POOLS = new ConcurrentHashMap<>();
     private static final GenericObjectPoolConfig<IFTPClient> defaultPoolConfig;
-    private static final ThreadPoolExecutor executors = new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
+    private static final ThreadPoolExecutor filePartThreadPool = new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
             Runtime.getRuntime().availableProcessors() << 2,
             30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(2048),
-            new DefaultThreadFactory("device-file-upload-to-minio"),
+            new DefaultThreadFactory("file-part-thread"),
+            new ThreadPoolExecutor.DiscardOldestPolicy()
+    );
+
+    private static final ThreadPoolExecutor completableFutureThreadPool = new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
+            Runtime.getRuntime().availableProcessors() << 2,
+            30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(2048),
+            new DefaultThreadFactory("completable-future-thread"),
             new ThreadPoolExecutor.DiscardOldestPolicy()
     );
 
     static {
         defaultPoolConfig = new GenericObjectPoolConfig<>();
-        defaultPoolConfig.setMaxIdle(5);            // 最大空闲连接数
-        defaultPoolConfig.setMinIdle(0);            // 最小空闲连接数, 允许完全释放闲置连接
-        defaultPoolConfig.setMaxTotal(5);           // 最大活跃连接数
-        defaultPoolConfig.setTestOnBorrow(true);    // 借用时是否验证
-        defaultPoolConfig.setTestOnReturn(true);    // 启用归还时验证
-        defaultPoolConfig.setTestWhileIdle(true);   // 空闲时是否验证对象
+        defaultPoolConfig.setMaxIdle(1);                                        // 最大空闲连接数
+        defaultPoolConfig.setMinIdle(0);                                        // 最小空闲连接数, 允许完全释放闲置连接
+        defaultPoolConfig.setMaxTotal(5);                                       // 最大活跃连接数
+        defaultPoolConfig.setTestOnBorrow(true);                                // 借用时是否验证
+        defaultPoolConfig.setTestOnReturn(true);                                // 启用归还时验证
+        defaultPoolConfig.setTestWhileIdle(true);                               // 空闲时是否验证对象
         defaultPoolConfig.setTimeBetweenEvictionRuns(Duration.ofSeconds(30));   // 空闲检测周期
-        defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));      // （硬性阈值）最小空闲销毁时间，超时连接会被回收
+        defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));     // （硬性阈值）最小空闲销毁时间，超时连接会被回收
         defaultPoolConfig.setSoftMinEvictableIdleTime(Duration.ofSeconds(30));  // （软性阈值）最小空闲销毁时间‌，空闲时间超过此值但池中对象数 ≤ minIdle 时，‌不会强制销毁‌
-        defaultPoolConfig.setMaxWait(Duration.ofSeconds(15));   // 获取对象的最大等待时间
-        defaultPoolConfig.setBlockWhenExhausted(true);  // 池耗尽时是否阻塞
+        defaultPoolConfig.setMaxWait(Duration.ofSeconds(10));                   // 获取对象的最大等待时间
+        defaultPoolConfig.setBlockWhenExhausted(true);                          // 池耗尽时是否阻塞
+
+        Runtime.getRuntime().addShutdownHook(
+                new Thread(
+                        () -> {
+                            for (GenericObjectPool<IFTPClient> clientPool : FTP_CLIENT_FACTORY_POOLS.values()) {
+                                clientPool.clear();
+                                clientPool.close();
+                            }
+                        }
+                )
+        );
     }
 
     public static GenericObjectPool<IFTPClient> ftpClientPoolFactory(FtpClientProperties properties, GenericObjectPoolConfig<IFTPClient> poolConfig) {
@@ -54,7 +78,7 @@ public class IFTPClientContext {
                     public void destroyObject(PooledObject<IFTPClient> p, DestroyMode destroyMode) throws Exception {
                         IFTPClient client = p.getObject();
                         try {
-                            if (client.isConnected()) {
+                            if (client.isConnected() && client.isAvailable()) {
                                 client.logout();
                             }
                         } finally {
@@ -64,13 +88,31 @@ public class IFTPClientContext {
 
                     @Override
                     public IFTPClient create() throws Exception {
-                        IFTPClient client = new IFTPClient(properties, executors);
-                        client.connect(properties.getAddress(), properties.getPort());
-                        client.login(properties.getUsername(), properties.getPassword());
-                        client.setFileType(FTP.BINARY_FILE_TYPE);
-                        client.setControlEncoding(StandardCharsets.UTF_8.displayName());
-                        properties.getMode().setMode(client);
-                        client.setBufferSize(1024 * 1024);
+                        IFTPClient client = new IFTPClient(properties, filePartThreadPool, completableFutureThreadPool);
+                        client.setCharset(StandardCharsets.UTF_8);                              // 统一设置字符编码
+                        client.setReceieveDataSocketBufferSize(256 * 1024);                     // 数据通道底层 Socket 接收缓冲区大小
+                        client.setSendDataSocketBufferSize(256 * 1024);                         // 数据通道底层 Socket 发送缓冲区大小
+
+                        client.connect(properties.getAddress(), properties.getPort());          // 连接
+                        client.login(properties.getUsername(), properties.getPassword());       // 登录
+                        client.setAutodetectUTF8(true);                                         // 自动检测UTF-8编码
+                        client.setControlEncoding(StandardCharsets.UTF_8.displayName());        // 设置控制通道字符编码
+                        client.setConnectTimeout(3000);                                         // 连接超时（毫秒）
+                        client.setDataTimeout(Duration.ofSeconds(15));                          // 数据传输超时
+
+                        client.enterLocalPassiveMode();                                         // 启用被动模式
+                        client.setRemoteVerificationEnabled(true);                              // 是否验证远程IP
+                        client.setFileType(FTP.BINARY_FILE_TYPE);                               // 二进制模式传输
+
+                        client.setBufferSize(1024 * 1024);                                      // 设置I/O缓冲区大小
+                        client.setSendBufferSize(1024 * 1024);                                  // 发送缓冲区大小
+                        client.setReceiveBufferSize(1024 * 1024);                               // 接收缓冲区大小
+
+                        client.setKeepAlive(true);                                              // 保持长连接
+                        client.setControlKeepAliveTimeout(Duration.ofSeconds(60));              // 控制通道保活时间
+                        client.setActivePortRange(30000, 35000);                                // 主动模式高位端口范围，需开放防火墙对应端口
+                        client.setActiveExternalIPAddress("127.0.0.1");                         // 主动模式下指定客户端对外公开的 IP 地址
+
                         return client;
                     }
 
@@ -83,7 +125,7 @@ public class IFTPClientContext {
                     public boolean validateObject(PooledObject<IFTPClient> p) {
                         IFTPClient client = p.getObject();
                         try {
-                            return client.sendNoOp();
+                            return client.isConnected() && client.sendNoOp();
                         } catch (IOException e) {
                             return false;
                         }
@@ -95,5 +137,47 @@ public class IFTPClientContext {
     public static GenericObjectPool<IFTPClient> ftpClientPoolFactory(FtpClientProperties properties) {
         return ftpClientPoolFactory(properties, defaultPoolConfig);
     }
+
+    public interface IOStream<T> {
+
+        T apply(IFTPClient client) throws Exception;
+    }
+
+    public abstract static class AbstractIOStream<T> implements IOStream<T> {
+
+        protected void accept(IFTPClient client) throws Exception {
+            this.apply(client);
+        }
+    }
+
+    public static <T> T ftpClientPoolFactory(FtpClientProperties properties, IOStream<T> stream) {
+        GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolFactory(properties);
+        try {
+            IFTPClient client = clientPool.borrowObject();
+            clientPool.use(client);
+            return doFtpClientPoolFactory(stream, client, clientPool);
+        } catch (Exception e) {
+            throw new IFTPException(e);
+        }
+    }
+
+    private static <T> T doFtpClientPoolFactory(IOStream<T> stream, IFTPClient client, GenericObjectPool<IFTPClient> clientPool) throws Exception {
+        try {
+            return stream.apply(client);
+        } catch (Exception e) {
+            if (Objects.nonNull(client) && client.isAvailable()) {
+                clientPool.invalidateObject(client);
+            }
+            throw new IFTPException(e);
+        } finally {
+            if (Objects.nonNull(client)) {
+                Optional<DefaultPooledObjectInfo> clientOptional = clientPool.listAllObjects().stream().filter(objectInfo -> StringUtils.equals(objectInfo.getPooledObjectToString(), client.toString())).findAny();
+                if (clientOptional.isPresent()) {
+                    clientPool.returnObject(client);
+                }
+            }
+        }
+    }
+
 
 }

@@ -6,36 +6,62 @@ import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
-import org.apache.commons.pool2.impl.GenericObjectPool;
 
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.atomic.AtomicReference;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Slf4j
 public class IFTPClient extends FTPClient {
 
-    private final ThreadPoolExecutor threadPool;
-    private final FtpClientProperties properties;
-    private static final long baseSize = 1024 * 1024;
+    /**
+     * 文件块处理线程池
+     */
+    private final ThreadPoolExecutor filePartThreadPool;
 
-    public IFTPClient(FtpClientProperties properties, ThreadPoolExecutor threadPool) {
+    /**
+     * CompletableFuture 线程池
+     */
+    private final ThreadPoolExecutor completableFutureThreadPool;
+
+    /**
+     * FTP 连接参数
+     */
+    private final FtpClientProperties properties;
+
+    /**
+     * 文件块基础大小
+     */
+    private static final long BASE_CHUNK_LENGTH = 1024 * 1024;
+
+    /**
+     * 文件块基础个数
+     */
+    private static final long BASE_CHUNK_COUNT = 3;
+
+    /**
+     * 分块下载失败最大重试次数
+     */
+    private static final long RETRY_MAX = 5;
+
+    /**
+     * 全局锁
+     */
+    private final Object globalLock = new Object();
+
+    public IFTPClient(FtpClientProperties properties, ThreadPoolExecutor filePartThreadPool, ThreadPoolExecutor completableFutureThreadPool) {
         this.properties = properties;
-        this.threadPool = threadPool;
+        this.filePartThreadPool = filePartThreadPool;
+        this.completableFutureThreadPool = completableFutureThreadPool;
     }
 
 
@@ -125,94 +151,125 @@ public class IFTPClient extends FTPClient {
      * @param downloadPath 下载路径
      * @param outputStream 输出流
      */
-    public void downloadFile(String downloadPath, OutputStream outputStream) {
-        try (BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)){
-            boolean isDownload = this.retrieveFile(encodePath(downloadPath), bufferedOutputStream);
-            if (isDownload) {
-                log.debug("Download file success. path = {}", downloadPath);
+    public CompletableFuture<Boolean> downloadFile(String downloadPath, OutputStream outputStream) {
+        log.debug("Download file. path = {}", downloadPath);
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try (BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)){
+                        boolean isDownload = this.retrieveFile(encodePath(downloadPath), bufferedOutputStream);
+                        if (isDownload) {
+                            log.debug("Download file success. path = {}", downloadPath);
+                        } else {
+                            log.error("Download file failed. path = {}, code = {}, cause = {}", downloadPath, this.getReplyCode(), this.getReplyString());
+                        }
+                    } catch (IOException e) {
+                        throw new IFTPException("Download file exception.", e);
+                    }
+                    return Boolean.TRUE;
+                }, completableFutureThreadPool
+        );
+    }
+
+    private FTPFile getFile(String downloadPath) {
+        List<FTPFile> files = this.getSpecifiedDirectoryFiles(downloadPath);
+        String filename = Path.of(downloadPath).getFileName().toString();
+        return files.stream().filter(file -> StringUtils.equals(file.getName(), filename)).findAny().orElse(null);
+    }
+
+    public CompletableFuture<Boolean> downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
+        try {
+            FTPFile file = this.getFile(downloadPath);
+            if (Objects.nonNull(file) && file.getSize() > 0) {
+                return CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                log.info("download part file {}, length = {}, {}mb", file.getName(), file.getSize(), file.getSize() / 1024/ 1024);
+                                int chunkCount = (int) Math.min(filePartThreadPool.getCorePoolSize(), BASE_CHUNK_COUNT);
+                                Map<Long, Long> points = new ConcurrentHashMap<>();
+                                long chunkSize = calculateChunkSize(file.getSize(), chunkCount);
+
+                                for (int i = 0; i < chunkCount; i++) {
+                                    final long startPoint = i * chunkSize;
+                                    final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1: (i + 1) * chunkSize - 1;
+                                    points.put(startPoint, endPoint); // 写入缓存作为断点续传
+                                }
+                                return downloadChunk(downloadPath, outputStream, file, points, 0);
+                            } catch (Exception e) {
+                                throw new IFTPException(e);
+                            }
+                        }, completableFutureThreadPool
+                );
             } else {
-                log.error("Download file failed. path = {}, code = {}, cause = {}", downloadPath, this.getReplyCode(), this.getReplyString());
+                return this.downloadFile(downloadPath, outputStream);
             }
-        } catch (IOException e) {
-            throw new IFTPException("Download file exception.", e);
+        } catch (Exception e) {
+            throw new IFTPException(e);
         }
     }
 
-    public void downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
-        try {
-            FTPFile file = this.mlistFile(downloadPath);
-
-            CountDownLatch latch = new CountDownLatch(threadPool.getCorePoolSize());
-            AtomicReference<Exception> errorRef = new AtomicReference<>();
-
-            if (Objects.nonNull(file) && file.getSize() > 0) {
-                long chunkSize = calculateChunkSize(file.getSize());
-                List<Future<?>> futures = new ArrayList<>();
-                for (int i = 0; i < threadPool.getCorePoolSize(); i++) {
-                    final long startPoint = i * chunkSize;
-                    final long endPoint = (i == threadPool.getCorePoolSize() - 1) ? file.getSize() - 1: (i + 1) * chunkSize - 1;
-                    futures.add(
-                            threadPool.submit(
-                                    () -> {
-                                        try {
-                                            downloadChunk(downloadPath, outputStream, startPoint, endPoint);
-                                        } catch (Exception e) {
-                                            log.error("Download part file exception.", e);
-                                            errorRef.compareAndSet(null, e);
-                                        } finally {
-                                            latch.countDown();
-                                        }
-                                    }
-                            )
-                    );
-                }
-            } else {
-                for (int i = 0; i < threadPool.getCorePoolSize(); i++) {
-                    latch.countDown();
-                }
+    private Boolean downloadChunk(String downloadPath, BufferedOutputStream outputStream, FTPFile file, Map<Long, Long> points, int retry) throws InterruptedException {
+        CountDownLatch latch = new CountDownLatch(points.size());
+        if (MapUtils.isNotEmpty(points)) {
+            Map<Long, Long> failedPoint = new ConcurrentHashMap<>();
+            for (Map.Entry<Long, Long> point : points.entrySet()) {
+                filePartThreadPool.execute(
+                        () -> {
+                            try {
+                                doDownloadChunk(downloadPath, outputStream, point.getKey(), point.getValue());
+                            } catch (Exception e) {
+                                log.warn("Part file download failed. cause: {}", e.getMessage());
+                                failedPoint.put(point.getKey(), point.getValue());
+                            } finally {
+                                latch.countDown();
+                            }
+                        }
+                );
             }
 
             latch.await();
-
-            if (errorRef.get() != null) {
-                throw new IFTPException("分片下载失败", errorRef.get());
+            if (MapUtils.isNotEmpty(failedPoint)) {
+                if (retry < RETRY_MAX) {
+                    points.clear();
+                    points.putAll(failedPoint);
+                    // 重试
+                    retry++;
+                    log.debug("Part file download retry.  download path = {}, retry count = {}", downloadPath, retry);
+                    downloadChunk(downloadPath, outputStream, file, points, retry);
+                } else {
+                    return Boolean.FALSE;
+                }
+            } else {
+                log.info("download finish {}", file.getName());
+                return Boolean.TRUE;
             }
-            outputStream.flush();
-
-
-
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
         }
+        return Boolean.TRUE;
     }
 
-    private void downloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
-        GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolFactory(properties);
-        try {
-            IFTPClient iftpClient = ftpClientPoolFactory.borrowObject();
-            try (InputStream inputStream = iftpClient.retrieveFileStream(downloadPath)){
-                if (Objects.nonNull(inputStream)) {
-                    byte[] buffer = new byte[1024 * 8];
-                    int bytesRead;
-                    long remaining = endPoint - startPoint +1;
-                    while (remaining > 0 && (bytesRead = inputStream.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
-                        synchronized (outputStream) {
-                            outputStream.write(buffer, 0, bytesRead);
+
+    private void doDownloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
+        IFTPClientContext.ftpClientPoolFactory(properties,
+                client -> {
+                    try (InputStream inputStream = client.retrieveFileStream(downloadPath)){
+                        if (Objects.nonNull(inputStream)) {
+                            log.debug("Download chunk. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
+                            byte[] buffer = new byte[1024 * 64];
+                            int bytesRead;
+                            long remaining = endPoint - startPoint +1;
+                            while (remaining > 0 && (bytesRead = inputStream.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
+                                synchronized (globalLock) {
+                                    outputStream.write(buffer, 0, bytesRead);
+                                }
+                                remaining -= bytesRead;
+                            }
+                            log.debug("Download chunk finish. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
+                        } else {
+                            log.warn("File inputStream is null. download path = {}", downloadPath);
                         }
-                        remaining -= bytesRead;
                     }
+                    return Boolean.TRUE;
                 }
-
-                if (!iftpClient.completePendingCommand()) {
-                    log.error("Download chunk failed. path = {}, cause = {}", downloadPath, iftpClient.getReplyString());
-                }
-            }
-
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        );
     }
 
     /**
@@ -220,8 +277,8 @@ public class IFTPClient extends FTPClient {
      * @param fileSize 文件大小
      * @return 分片大小
      */
-    private long calculateChunkSize(long fileSize) {
-        return Math.min(Math.max(fileSize / threadPool.getCorePoolSize(), baseSize), 10 * baseSize);
+    private long calculateChunkSize(long fileSize, int chunkCount) {
+        return Math.min(Math.max(fileSize / chunkCount, BASE_CHUNK_LENGTH), 10 * BASE_CHUNK_LENGTH);
     }
 
     /**
@@ -299,7 +356,7 @@ public class IFTPClient extends FTPClient {
         return new String(filePath.getBytes(StandardCharsets.UTF_8), Charset.forName(properties.getEncoding()));
     }
 
-    public ExecutorService getThreadPool() {
-        return threadPool;
+    public ExecutorService getFilePartThreadPool() {
+        return filePartThreadPool;
     }
 }
