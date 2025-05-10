@@ -1,5 +1,6 @@
 package com.sxdear.io.ftp.utils;
 
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.regex.Pattern;
 
@@ -17,6 +18,15 @@ public class FileUtils {
             case "ss" -> String.format("%02d", dateTime.getSecond());
             default -> match.group();
         });
+    }
+
+    public static double bytesToMB(long bytes) {
+        double mb = (double) bytes / (1024 * 1024);
+        return Double.parseDouble(String.format("%.2f", mb));
+    }
+
+    public static String pathToLinux(Path path) {
+        return path.toString().replace("\\", "/");
     }
 
 }

@@ -1,9 +1,8 @@
 package com.sxdear.io.ftp;
 
-import com.sxdear.io.ftp.bean.IFTPClient;
-import com.sxdear.io.ftp.bean.IFTPClientContext;
-import com.sxdear.io.ftp.bean.IMinioClient;
+import com.sxdear.io.ftp.bean.*;
 import com.sxdear.io.ftp.domain.FtpClientProperties;
+import com.sxdear.io.ftp.utils.FileUtils;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.ObjectWriteResponse;
@@ -27,8 +26,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 public class Demo2 {
@@ -38,9 +36,16 @@ public class Demo2 {
     private static final String USERNAME = "hsx";
     private static final String PASSWORD = "123456Hsx.";
 
-    private static final String BASE_PATH = "/home/2025/05/09/20250509/";
+    private static final String BASE_PATH = "/home/2025/05/10/20250510/";
 
     private static final String DOWNLOAD_PATH = "C:\\Users\\19740\\Desktop\\download\\";
+
+    private static final ScheduledExecutorService minorSchedule = Executors.newScheduledThreadPool(1);
+    private static final ScheduledExecutorService majorSchedule = Executors.newScheduledThreadPool(1);
+
+    private static final ScheduledExecutorService logSchedule = Executors.newScheduledThreadPool(1);
+
+    private static final ExecutorService demon = Executors.newFixedThreadPool(3);
 
     public static void test() throws Exception {
         FtpClientProperties ftpClientProperties = new FtpClientProperties();
@@ -52,19 +57,19 @@ public class Demo2 {
         ftpClientProperties.setMode(FtpClientProperties.Mode.PASV);
 
         GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolFactory(ftpClientProperties);
-        IFTPClient client = ftpClientPoolFactory.borrowObject();
-        ftpClientPoolFactory.use(client);
-        boolean completion = FTPReply.isPositiveCompletion(client.getReplyCode());
+        IFTPClient ftpClient = ftpClientPoolFactory.borrowObject();
+        ftpClientPoolFactory.use(ftpClient);
+        boolean completion = FTPReply.isPositiveCompletion(ftpClient.getReplyCode());
         System.out.println("是否连接：" + completion);
-        System.out.println("对象名称：" + client);
+        System.out.println("对象名称：" + ftpClient);
 
-        client.changeWorkingDirectory(BASE_PATH);
+        ftpClient.changeWorkingDirectory(BASE_PATH);
 
-        FTPFile[] files = client.listFiles();
+        FTPFile[] files = ftpClient.listFiles();
         System.out.println("文件数："+files.length);
         for (FTPFile file : files) {
             if (file.isFile()) {
-                System.out.println("文件："+file.getName() + " " + file.getSize() / 1024/ 1024 + "mb");
+                System.out.println("文件："+file.getName() + " " + FileUtils.bytesToMB(file.getSize()) + "mb");
             }
             if (file.isDirectory()) {
                 System.out.println("目录:"+file.getName());
@@ -74,33 +79,75 @@ public class Demo2 {
         IMinioClient minioClient = new IMinioClient("http://43.139.38.23:9000", "SQ0NBWr2wDNkwnP79C4u", "0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF", "hsx-minio");
 
 
-        Set<String> filenameSet = Set.of("nacos-server-2.1.2.zip"); // "nacos-server-2.1.2.zip"
-        Set<String> filenames = Arrays.stream(files).filter(FTPFile::isFile).map(FTPFile::getName).collect(Collectors.toSet());
-        for (String filename : filenames) {
-            if (filenameSet.contains(filename)) {
-                String remotePath = BASE_PATH + filename;
-                try (ByteArrayOutputStream memory = new ByteArrayOutputStream()){
-                    try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(memory)) {
-                        System.out.println("下载："+filename);
-                        CompletableFuture<Boolean> future = client.downloadPartFile(remotePath, bufferedOutputStream);
-                        System.out.println("FTP: "+future.get());
-                    }
-                    try (BufferedInputStream bufferedInputStream = new BufferedInputStream(new ByteArrayInputStream(memory.toByteArray()))){
-//                    String uploadMinioPath = uploadMinio(uploadSourceFilePath, bufferedInputStream);
-                        String uploadMinioPath = minioClient.multipartUpload(remotePath, bufferedInputStream);
-                        System.out.println("minio: "+uploadMinioPath);
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
+        Set<String> majorFilenameSet = Set.of("mqtt-jmeter-master.zip", "nacos-server-2.1.2.zip", "房屋装修意见第三版.docx"); // 大文件 "nacos-server-2.1.2.zip", "房屋装修意见第三版.docx" ,
+        Set<String> minorFilenameSet = Set.of("MQTT 主题模型.md", "scenario_rule.sql", "telepresence-restart.bat"); // 小文件
+        Set<String> filenameSet = Set.of(); // 小文件
+        Set<FTPFile> ftpFiles = Arrays.stream(files).filter(FTPFile::isFile).collect(Collectors.toSet());
+//        for (FTPFile file : ftpFiles) {
+//            if (filenameSet.contains(file.getName())) {
+//                String remotePath = BASE_PATH + file.getName();
+//                DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, file, System.currentTimeMillis());
+//                dataGatherJob.minor(remotePath, remotePath);
+//                dataGatherJob.major(remotePath, DOWNLOAD_PATH, remotePath);
+//            }
+//        }
+
+        demon.execute(
+                () -> {
+                    minorSchedule.scheduleAtFixedRate(
+                            () -> {
+                                for (FTPFile file : ftpFiles) {
+                                    if (minorFilenameSet.contains(file.getName())) {
+                                        String remotePath = BASE_PATH + file.getName();
+                                        DataGatherManager.GatherPolicy.MINOR.put(
+                                                new JobInfo().ip(IP).port(PORT).downloadPath(remotePath).uploadPath(remotePath).file(file)
+                                        );
+                                    }
+                                }
+                            }, 1,10, TimeUnit.SECONDS
+                    );
                 }
+        );
 
-            }
+        demon.execute(
+                () -> {
+                    majorSchedule.scheduleAtFixedRate(
+                            () -> {
+                                for (FTPFile file : ftpFiles) {
+                                    if (majorFilenameSet.contains(file.getName())) {
+                                        String remotePath = BASE_PATH + file.getName();
+                                        DataGatherManager.GatherPolicy.MAJOR.put(
+                                                new JobInfo().ip(IP).port(PORT).downloadPath(remotePath).uploadPath(remotePath).file(file)
+                                        );
+                                    }
+                                }
+                            },1,60, TimeUnit.SECONDS
+                    );
+                }
+        );
 
-        }
+        demon.execute(
+                () -> {
+                    logSchedule.scheduleAtFixedRate(
+                            () -> {
+                                System.out.printf("Minor queue size = %s\n", DataGatherManager.minorQueueSize());
+                                System.out.printf("Major queue size = %s\n", DataGatherManager.majorQueueSize());
+                                System.out.printf("Dead letter queue size = %s\n", DataGatherManager.deadLetterQueueSize());
+                            }, 1,5, TimeUnit.SECONDS
+                    );
+                }
+        );
 
 
-        ftpClientPoolFactory.returnObject(client);
+
+
+
+        ftpClientPoolFactory.returnObject(ftpClient);
     }
+
+
+
+
 
 
     private static String uploadMinio(String path, InputStream inputStream) throws Exception {

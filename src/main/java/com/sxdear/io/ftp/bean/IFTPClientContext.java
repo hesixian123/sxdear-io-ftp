@@ -48,7 +48,7 @@ public class IFTPClientContext {
         defaultPoolConfig = new GenericObjectPoolConfig<>();
         defaultPoolConfig.setMaxIdle(1);                                        // 最大空闲连接数
         defaultPoolConfig.setMinIdle(0);                                        // 最小空闲连接数, 允许完全释放闲置连接
-        defaultPoolConfig.setMaxTotal(5);                                       // 最大活跃连接数
+        defaultPoolConfig.setMaxTotal(100);                                       // 最大活跃连接数
         defaultPoolConfig.setTestOnBorrow(true);                                // 借用时是否验证
         defaultPoolConfig.setTestOnReturn(true);                                // 启用归还时验证
         defaultPoolConfig.setTestWhileIdle(true);                               // 空闲时是否验证对象
