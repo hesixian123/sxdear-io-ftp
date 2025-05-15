@@ -1,6 +1,7 @@
 package com.sxdear.io.ftp.domain;
 
 import com.sxdear.io.ftp.bean.IFTPClient;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 @Getter
 @Setter
 @ToString
+@EqualsAndHashCode
 public class FtpClientProperties {
 
     private Integer id;
@@ -95,5 +97,18 @@ public class FtpClientProperties {
                 client.enterLocalPassiveMode();
             }
         }
+    }
+
+    public FtpClientProperties copyTo(FtpClientProperties targetObject) {
+        targetObject.id = this.id;
+        targetObject.clientName = this.clientName;
+        targetObject.labelId = this.labelId;
+        targetObject.address = this.address;
+        targetObject.port = this.port;
+        targetObject.username = this.username;
+        targetObject.password = this.password;
+        targetObject.encoding = this.encoding;
+        targetObject.mode = this.mode;
+        return targetObject;
     }
 }

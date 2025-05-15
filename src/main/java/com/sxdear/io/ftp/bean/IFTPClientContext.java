@@ -8,12 +8,14 @@ import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.pool2.BasePooledObjectFactory;
 import org.apache.commons.pool2.DestroyMode;
 import org.apache.commons.pool2.PooledObject;
+import org.apache.commons.pool2.PooledObjectState;
 import org.apache.commons.pool2.impl.DefaultPooledObject;
 import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
 import org.apache.commons.pool2.impl.GenericObjectPool;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
@@ -23,10 +25,12 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 public class IFTPClientContext {
 
     private static final Map<String, GenericObjectPool<IFTPClient>> FTP_CLIENT_FACTORY_POOLS = new ConcurrentHashMap<>();
+    private static final Map<String, FtpClientProperties> FTP_CLIENT_PROPERTIES = new ConcurrentHashMap<>();
     private static final GenericObjectPoolConfig<IFTPClient> defaultPoolConfig;
     private static final ThreadPoolExecutor filePartThreadPool = new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
             Runtime.getRuntime().availableProcessors() << 2,
@@ -62,7 +66,6 @@ public class IFTPClientContext {
                 new Thread(
                         () -> {
                             for (GenericObjectPool<IFTPClient> clientPool : FTP_CLIENT_FACTORY_POOLS.values()) {
-                                clientPool.clear();
                                 clientPool.close();
                             }
                         }
@@ -70,7 +73,21 @@ public class IFTPClientContext {
         );
     }
 
-    public static GenericObjectPool<IFTPClient> ftpClientPoolFactory(FtpClientProperties properties, GenericObjectPoolConfig<IFTPClient> poolConfig) {
+    public static GenericObjectPool<IFTPClient> ftpClientPoolFactory(final FtpClientProperties ftpClientProperties, GenericObjectPoolConfig<IFTPClient> poolConfig) {
+        final FtpClientProperties properties = FTP_CLIENT_PROPERTIES.compute(String.format("%s:%s", ftpClientProperties.getAddress(), ftpClientProperties.getPort()),
+                (host, oldProperties) -> {
+                    if (Objects.isNull(oldProperties)) {
+                        return ftpClientProperties;
+                    } else {
+                        if (Objects.equals(ftpClientProperties, oldProperties)) {
+                            return oldProperties;
+                        } else {
+                            FTP_CLIENT_FACTORY_POOLS.remove(host).close();
+                            return ftpClientProperties.copyTo(oldProperties);
+                        }
+                    }
+                }
+        );
         return FTP_CLIENT_FACTORY_POOLS.computeIfAbsent(String.format("%s:%s", properties.getAddress(), properties.getPort()), host ->
                 new GenericObjectPool<>(new BasePooledObjectFactory<>() {
 
@@ -89,14 +106,13 @@ public class IFTPClientContext {
                     @Override
                     public IFTPClient create() throws Exception {
                         IFTPClient client = new IFTPClient(properties, filePartThreadPool, completableFutureThreadPool);
-                        client.setCharset(StandardCharsets.UTF_8);                              // 统一设置字符编码
                         client.setReceieveDataSocketBufferSize(256 * 1024);                     // 数据通道底层 Socket 接收缓冲区大小
                         client.setSendDataSocketBufferSize(256 * 1024);                         // 数据通道底层 Socket 发送缓冲区大小
 
                         client.connect(properties.getAddress(), properties.getPort());          // 连接
                         client.login(properties.getUsername(), properties.getPassword());       // 登录
                         client.setAutodetectUTF8(true);                                         // 自动检测UTF-8编码
-                        client.setControlEncoding(StandardCharsets.UTF_8.displayName());        // 设置控制通道字符编码
+                        client.setControlEncoding(properties.getEncoding());        // 设置控制通道字符编码
                         client.setConnectTimeout(3000);                                         // 连接超时（毫秒）
                         client.setDataTimeout(Duration.ofSeconds(15));                          // 数据传输超时
 
@@ -179,5 +195,23 @@ public class IFTPClientContext {
         }
     }
 
+    public static Map<String, Map<PooledObjectState, Long>> monitor() {
+        return FTP_CLIENT_FACTORY_POOLS.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                pool -> pool.getValue().listAllObjects().stream().collect(Collectors.groupingBy(
+                        objectInfo -> {
+                            try {
+                                Field field = objectInfo.getClass().getDeclaredField("pooledObject");
+                                field.setAccessible(true);
+                                PooledObject<IFTPClient> object = (PooledObject<IFTPClient>) field.get(objectInfo);
+                                object.getObject();
+                                return object.getState();
+                            } catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException e) {
+                                throw new IFTPException(e);
+                            }
+                        },
+                        Collectors.counting()
+                ))
+        ));
+    }
 
 }
