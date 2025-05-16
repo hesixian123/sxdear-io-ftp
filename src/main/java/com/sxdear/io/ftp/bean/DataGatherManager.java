@@ -107,12 +107,11 @@ public class DataGatherManager implements ApplicationRunner, ApplicationContextA
 
     private void doMajorFileGather(JobInfo jobInfo) throws InterruptedException {
         try {
-            IFTPClientContext.ftpClientPoolFactory(mockProperties(),
+            IFTPClientContext.ftpClientPoolFunction(mockProperties(),
                     ftpClient -> {
                         log.debug("doMajorFileGather -> {}", jobInfo.getFile().getName());
                         DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, mockMinioClient(), jobInfo.getFile(), System.currentTimeMillis());
                         dataGatherJob.major(jobInfo.getDownloadPath(), SYSTEM_PATH, jobInfo.getUploadPath());
-                        return Boolean.TRUE;
                     }
             );
         } catch (Exception e) {
@@ -123,12 +122,11 @@ public class DataGatherManager implements ApplicationRunner, ApplicationContextA
 
     private void doMinorFileGather(JobInfo jobInfo) throws InterruptedException {
         try {
-            IFTPClientContext.ftpClientPoolFactory(mockProperties(),
+            IFTPClientContext.ftpClientPoolFunction(mockProperties(),
                     ftpClient -> {
                         log.debug("doMinorFileGather -> {}", jobInfo.getFile().getName());
                         DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, mockMinioClient(), jobInfo.getFile(), System.currentTimeMillis());
                         dataGatherJob.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
-                        return Boolean.TRUE;
                     }
             );
         } catch (Exception e) {

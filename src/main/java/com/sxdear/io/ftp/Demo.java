@@ -49,7 +49,7 @@ public class Demo {
         ftpClientProperties.setEncoding(StandardCharsets.ISO_8859_1.name());
         ftpClientProperties.setMode(FtpClientProperties.Mode.PASV);
 
-        GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolFactory(ftpClientProperties);
+        GenericObjectPool<IFTPClient> ftpClientPoolFactory = IFTPClientContext.ftpClientPoolStream(ftpClientProperties);
         IFTPClient client = ftpClientPoolFactory.borrowObject();
 
 //        FTPClient client = new FTPClient();

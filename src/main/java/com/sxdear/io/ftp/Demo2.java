@@ -2,7 +2,6 @@ package com.sxdear.io.ftp;
 
 import com.sxdear.io.ftp.bean.*;
 import com.sxdear.io.ftp.domain.FtpClientProperties;
-import com.sxdear.io.ftp.exceptions.IFTPException;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.ObjectWriteResponse;
@@ -12,7 +11,6 @@ import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPFile;
 import org.apache.commons.net.ftp.FTPReply;
-import org.apache.commons.pool2.PoolUtils;
 import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
 import org.apache.commons.pool2.impl.GenericObjectPool;
 
@@ -24,7 +22,6 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class Demo2 {
 
@@ -58,7 +55,7 @@ public class Demo2 {
         ftpClientProperties_1.setEncoding(StandardCharsets.ISO_8859_1.name());
         ftpClientProperties_1.setMode(FtpClientProperties.Mode.PASV);
 
-        GenericObjectPool<IFTPClient> ftpClientPoolFactory_1 = IFTPClientContext.ftpClientPoolFactory(ftpClientProperties_1);
+        GenericObjectPool<IFTPClient> ftpClientPoolFactory_1 = IFTPClientContext.ftpClientPoolStream(ftpClientProperties_1);
         IFTPClient ftpClient_1 = ftpClientPoolFactory_1.borrowObject();
         ftpClientPoolFactory_1.use(ftpClient_1);
         boolean completion_1 = FTPReply.isPositiveCompletion(ftpClient_1.getReplyCode());
@@ -76,7 +73,7 @@ public class Demo2 {
         ftpClientProperties_2.setEncoding(StandardCharsets.UTF_8.name());
         ftpClientProperties_2.setMode(FtpClientProperties.Mode.PASV);
 
-        GenericObjectPool<IFTPClient> ftpClientPoolFactory_2 = IFTPClientContext.ftpClientPoolFactory(ftpClientProperties_2);
+        GenericObjectPool<IFTPClient> ftpClientPoolFactory_2 = IFTPClientContext.ftpClientPoolStream(ftpClientProperties_2);
         IFTPClient ftpClient_2 = ftpClientPoolFactory_2.borrowObject();
         ftpClientPoolFactory_2.use(ftpClient_2);
         boolean completion_2 = FTPReply.isPositiveCompletion(ftpClient_2.getReplyCode());

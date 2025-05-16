@@ -8,7 +8,7 @@ public class SxdearIoFtpApplication {
 
     public static void main(String[] args) throws Exception {
         SpringApplication.run(SxdearIoFtpApplication.class, args);
-        Demo2.test();
+        Demo4.test();
     }
 
 }

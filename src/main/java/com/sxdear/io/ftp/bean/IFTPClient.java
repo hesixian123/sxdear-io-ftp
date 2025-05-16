@@ -66,14 +66,16 @@ public class IFTPClient extends FTPClient {
         this.completableFutureThreadPool = completableFutureThreadPool;
     }
 
-
+    public synchronized FTPFile[] files() throws IOException {
+        return this.listFiles();
+    }
 
     /**
      * 获取指定目录文件列表
      * @param dir 指定目录
      * @return {@link FTPFile} 列表
      */
-    public List<FTPFile> getSpecifiedDirectoryFiles(String dir) {
+    public synchronized List<FTPFile> getSpecifiedDirectoryFiles(String dir) {
         try {
             if (StringUtils.isNotBlank(dir)) {
                 Path path = Path.of(dir);
@@ -98,7 +100,7 @@ public class IFTPClient extends FTPClient {
      * @param properties 过滤配置
      * @return 过滤后的 {@link FTPFile} 列表
      */
-    public List<FTPFile> filterSpecifiedFile(List<FTPFile> files, FilterProperties properties) {
+    public synchronized List<FTPFile> filterSpecifiedFile(List<FTPFile> files, FilterProperties properties) {
         return CollectionUtils.isNotEmpty(files) ?
                 files.stream().filter(file -> FileInterceptor.defaultFilter(file, properties)).collect(Collectors.toList()) :
                 Collections.emptyList();
@@ -111,7 +113,7 @@ public class IFTPClient extends FTPClient {
      * @param interceptor 拦截器
      * @return 过滤后的 {@link FTPFile} 列表
      */
-    public List<FTPFile> filterSpecifiedFile(List<FTPFile> files, FilterProperties properties, FileInterceptor interceptor) {
+    public synchronized List<FTPFile> filterSpecifiedFile(List<FTPFile> files, FilterProperties properties, FileInterceptor interceptor) {
         return CollectionUtils.isNotEmpty(files) ?
                 files.stream().filter(file -> interceptor.filter(file, properties)).collect(Collectors.toList()) :
                 Collections.emptyList();
@@ -122,7 +124,7 @@ public class IFTPClient extends FTPClient {
      * @param originDir 起始路径，例如：/{ftp_user dir}/home
      * @param targetDir 目标目录，例如：/{yyyy-MM-dd}
      */
-    public void changeRelativePath(String originDir, String targetDir) {
+    public synchronized void changeRelativePath(String originDir, String targetDir) {
         try {
             boolean isChangeOrigin = this.changeWorkingDirectory(originDir);
             if (isChangeOrigin) {
@@ -151,7 +153,7 @@ public class IFTPClient extends FTPClient {
      * 创建并切换到绝对路径，路径不包含通配符为可访问目录
      * @param targetDir 目标目录，例如：/{ftp_user dir}/home//{yyyy-MM-dd}
      */
-    public void changeAbsolutePath(String targetDir) {
+    public synchronized void changeAbsolutePath(String targetDir) {
         changeRelativePath("/", targetDir);
     }
 
@@ -160,7 +162,7 @@ public class IFTPClient extends FTPClient {
      * @param downloadPath 下载路径
      * @param outputStream 输出流
      */
-    public CompletableFuture<Boolean> downloadFile(String downloadPath, OutputStream outputStream) {
+    public synchronized CompletableFuture<Boolean> downloadFile(String downloadPath, OutputStream outputStream) {
         log.debug("Downloading file. path = {}", downloadPath);
         return CompletableFuture.supplyAsync(
                 () -> {
@@ -185,7 +187,7 @@ public class IFTPClient extends FTPClient {
         return files.stream().filter(file -> StringUtils.equals(file.getName(), filename)).findAny().orElse(null);
     }
 
-    public CompletableFuture<Boolean> downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
+    public synchronized CompletableFuture<Boolean> downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
         try {
             FTPFile file = this.getFile(downloadPath);
             if (Objects.nonNull(file)) {
@@ -262,7 +264,7 @@ public class IFTPClient extends FTPClient {
 
 
     private void doDownloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
-        IFTPClientContext.ftpClientPoolFactory(properties,
+        IFTPClientContext.ftpClientPoolFunction(properties,
                 client -> {
                     try (InputStream inputStream = client.retrieveFileStream(encodePath(downloadPath))){
                         if (Objects.nonNull(inputStream)) {
@@ -281,26 +283,17 @@ public class IFTPClient extends FTPClient {
                             log.warn("File inputStream is null. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
                         }
                     }
-                    return Boolean.TRUE;
                 }
         );
     }
 
-    /**
-     * 动态计算分片大小
-     * @param fileSize 文件大小
-     * @return 分片大小
-     */
-    private long calculateChunkSize(long fileSize, int chunkCount) {
-        return Math.min(Math.max(fileSize / chunkCount, BASE_CHUNK_LENGTH), 10 * BASE_CHUNK_LENGTH);
-    }
 
     /**
      * 从输入流上传文件到 ftp 服务
      * @param uploadPath 上传路径
      * @param inputStream 输入流
      */
-    public void uploadFile(String uploadPath, InputStream inputStream) {
+    public synchronized void uploadFile(String uploadPath, InputStream inputStream) {
         try (BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream)) {
             boolean isStore = this.storeFile(encodePath(uploadPath), bufferedInputStream);
             if (isStore) {
@@ -318,7 +311,7 @@ public class IFTPClient extends FTPClient {
      * @param sourcePath 文件原路径
      * @param targetPath 文件目标路径
      */
-    public void moveFile(String sourcePath, String targetPath) {
+    public synchronized void moveFile(String sourcePath, String targetPath) {
         try {
             boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
             if (isRename) {
@@ -336,7 +329,7 @@ public class IFTPClient extends FTPClient {
      * @param sourcePath 文件原路径
      * @param targetPath 文件目标路径
      */
-    public void copyFile(String sourcePath, String targetPath) {
+    public synchronized void copyFile(String sourcePath, String targetPath) {
         try (ByteArrayOutputStream memory = new ByteArrayOutputStream()){
             try (BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(memory)){
                 boolean isDownload = this.retrieveFile(encodePath(sourcePath), bufferedOutputStream);
@@ -370,7 +363,13 @@ public class IFTPClient extends FTPClient {
         return new String(filePath.getBytes(StandardCharsets.UTF_8), Charset.forName(properties.getEncoding()));
     }
 
-    public ExecutorService getFilePartThreadPool() {
-        return filePartThreadPool;
+
+    /**
+     * 动态计算分片大小
+     * @param fileSize 文件大小
+     * @return 分片大小
+     */
+    private long calculateChunkSize(long fileSize, int chunkCount) {
+        return Math.min(Math.max(fileSize / chunkCount, BASE_CHUNK_LENGTH), 10 * BASE_CHUNK_LENGTH);
     }
 }
