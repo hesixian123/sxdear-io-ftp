@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Slf4j
 public class IMinioClient extends MinioAsyncClient {
@@ -116,7 +117,7 @@ public class IMinioClient extends MinioAsyncClient {
     public String multipartUpload(String path, InputStream inputStream) {
         CommonUploadArgs args = CommonUploadArgs.builder().bucket(bucket).object(path).build();
         String uploadId = this.applyForUploadId(args);
-
+        log.debug("Upload id {}", uploadId);
         try {
             byte[] buffer = new byte[5 * 1024 * 1024];
             List<Part> parts = new ArrayList<>();
@@ -201,10 +202,15 @@ public class IMinioClient extends MinioAsyncClient {
     private String applyForUploadId(CommonUploadArgs args) {
         try {
             return this.createMultipartUploadAsync(args.bucket(), args.region(), args.object(), args.headers(), args.extraQueryParams())
+                    .orTimeout(10, TimeUnit.SECONDS)
                     .handle(
                             (response, exception) -> {
                                 if (Objects.nonNull(exception)) {
-                                    log.error("Apply upload id failed, args = {}", args, exception);
+                                    if (exception instanceof TimeoutException) {
+                                        log.warn("Upload timeout, bucket = {}, object = {}", args.bucket(), args.object());
+                                    } else {
+                                        log.error("Apply upload id failed, args = {}", args, exception);
+                                    }
                                 }
                                 return response.result().uploadId();
                             }

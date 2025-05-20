@@ -1,16 +1,19 @@
 package com.sxdear.io.ftp;
 
-import com.sxdear.io.ftp.bean.IFTPClient;
-import com.sxdear.io.ftp.bean.IFTPClientContext;
+import com.sxdear.io.ftp.bean.*;
 import com.sxdear.io.ftp.domain.FtpClientProperties;
+import io.minio.MinioClient;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.net.ftp.FTPFile;
 import org.apache.commons.pool2.impl.GenericObjectPool;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
+import org.springframework.util.unit.DataSize;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -25,18 +28,18 @@ public class Demo4 {
     private static final String USERNAME = "hsx";
     private static final String PASSWORD = "123456Hsx.";
 
-    private static final ExecutorService pool = Executors.newFixedThreadPool(8);
+    private static final ExecutorService pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors() * 2);
 
     private static final AtomicInteger count = new AtomicInteger();
 
     private static final ScheduledExecutorService schedule = Executors.newScheduledThreadPool(1);
 
-    public static void test() throws Exception {
+    public static void test() {
 
         GenericObjectPoolConfig<IFTPClient> poolConfig = new GenericObjectPoolConfig<>();
         poolConfig.setMaxIdle(5);                                        // 最大空闲连接数
         poolConfig.setMinIdle(0);                                        // 最小空闲连接数, 允许完全释放闲置连接
-        poolConfig.setMaxTotal(2);                                       // 最大活跃连接数
+        poolConfig.setMaxTotal(16);                                       // 最大活跃连接数
         poolConfig.setTestOnBorrow(true);                                // 借用时是否验证
         poolConfig.setTestOnReturn(true);                                // 启用归还时验证
         poolConfig.setTestWhileIdle(true);                               // 空闲时是否验证对象
@@ -51,10 +54,10 @@ public class Demo4 {
         ftpClientProperties.setPort(PORT);
         ftpClientProperties.setUsername(USERNAME);
         ftpClientProperties.setPassword(PASSWORD);
-        ftpClientProperties.setEncoding(StandardCharsets.ISO_8859_1.name());
+        ftpClientProperties.setEncoding(StandardCharsets.UTF_8.name());
         ftpClientProperties.setMode(FtpClientProperties.Mode.PASV);
 
-        for (int i = 0; i < 1000; i++) {
+        for (int i = 0; i < 10; i++) {
             pool.execute(
                     () -> mock(ftpClientProperties, poolConfig)
             );
@@ -62,8 +65,7 @@ public class Demo4 {
 
         schedule.scheduleWithFixedDelay(
                 () -> {
-                    System.out.println("------------" + count.get());
-                    System.out.println(IFTPClientContext.monitor() + ", " + IFTPClientContext.count.get());
+                    System.out.println(IFTPClientContext.monitor());
                 }, 1, 5, TimeUnit.SECONDS
         );
     }
@@ -72,13 +74,33 @@ public class Demo4 {
         IFTPClientContext.ftpClientPoolFunction(ftpClientProperties, poolConfig,
                 parentClient -> {
                     try {
-                        FTPFile[] parentFiles = parentClient.files();
-                        log.debug("{} parentClient {}", Thread.currentThread().getName(), parentFiles.length);
+                        String path = "/home/2025/05/20/20250520";
+                        List<FTPFile> files = parentClient.getSpecifiedDirectoryFiles(encodePath(path));
+                        files.forEach(System.out::println);
+
+                        for (FTPFile file : files) {
+                            if (file.isFile()) {
+                                JobInfo jobInfo = new JobInfo().ip(ftpClientProperties.getAddress())
+                                        .port(ftpClientProperties.getPort())
+                                        .downloadPath(encodePath(String.join("/", path, file.getName())))
+                                        .uploadPath(encodePath(String.join("/", path, file.getName())))
+                                        .file(file);
+                                if (file.getSize() > DataSize.parse("3MB").toBytes()) {
+                                    DataGatherManager.GatherPolicy.MAJOR.put(jobInfo);
+                                } else {
+                                    DataGatherManager.GatherPolicy.MINOR.put(jobInfo);
+                                }
+                            }
+                        }
                         count.incrementAndGet();
-                    } catch (IOException e) {
-                        log.error("{} parentClient -> ", Thread.currentThread().getName(), e);
+                    } catch (Exception e) {
+                        e.printStackTrace();
                     }
                 }
         );
+    }
+
+    private static String encodePath(String filePath) {
+        return new String(filePath.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
     }
 }

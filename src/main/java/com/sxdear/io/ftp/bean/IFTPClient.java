@@ -78,14 +78,7 @@ public class IFTPClient extends FTPClient {
     public synchronized List<FTPFile> getSpecifiedDirectoryFiles(String dir) {
         try {
             if (StringUtils.isNotBlank(dir)) {
-                Path path = Path.of(dir);
-                if (Files.isDirectory(path)) {
-                    this.changeWorkingDirectory(encodePath(FileUtils.pathToLinux(path)));
-                } else {
-                    this.changeWorkingDirectory(encodePath(FileUtils.pathToLinux(path.getParent())));
-                }
-
-
+                this.changeWorkingDirectory(dir);
                 return Stream.of(this.listFiles()).collect(Collectors.toList());
             }
             return Collections.emptyList();
@@ -167,7 +160,7 @@ public class IFTPClient extends FTPClient {
         return CompletableFuture.supplyAsync(
                 () -> {
                     try (BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)){
-                        boolean isDownload = this.retrieveFile(encodePath(downloadPath), bufferedOutputStream);
+                        boolean isDownload = this.retrieveFile(downloadPath, bufferedOutputStream);
                         if (isDownload) {
                             log.debug("Download file success. path = {}", downloadPath);
                         } else {
@@ -181,42 +174,30 @@ public class IFTPClient extends FTPClient {
         );
     }
 
-    private FTPFile getFile(String downloadPath) {
-        List<FTPFile> files = this.getSpecifiedDirectoryFiles(downloadPath);
-        String filename = Path.of(downloadPath).getFileName().toString();
-        return files.stream().filter(file -> StringUtils.equals(file.getName(), filename)).findAny().orElse(null);
-    }
-
-    public synchronized CompletableFuture<Boolean> downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
+    public synchronized CompletableFuture<Boolean> downloadPartFile(FTPFile file, String downloadPath, BufferedOutputStream outputStream) {
         try {
-            FTPFile file = this.getFile(downloadPath);
-            if (Objects.nonNull(file)) {
-                if (file.getSize() > 0) {
-                    return CompletableFuture.supplyAsync(
-                            () -> {
-                                try {
-                                    log.info("Downloading part file {}, length = {} ({}mb)", file.getName(), file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                                    int chunkCount = (int) Math.min(filePartThreadPool.getCorePoolSize(), BASE_CHUNK_COUNT);
-                                    Map<Long, Long> points = new ConcurrentHashMap<>();
-                                    long chunkSize = calculateChunkSize(file.getSize(), chunkCount);
+            if (file.getSize() > 0) {
+                return CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                log.info("Downloading part file {}, length = {} ({}mb)", file.getName(), file.getSize(), FileUtils.bytesToMB(file.getSize()));
+                                int chunkCount = (int) Math.min(filePartThreadPool.getCorePoolSize(), BASE_CHUNK_COUNT);
+                                Map<Long, Long> points = new ConcurrentHashMap<>();
+                                long chunkSize = calculateChunkSize(file.getSize(), chunkCount);
 
-                                    for (int i = 0; i < chunkCount; i++) {
-                                        final long startPoint = i * chunkSize;
-                                        final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1: (i + 1) * chunkSize - 1;
-                                        points.put(startPoint, endPoint); // 写入缓存作为断点续传
-                                    }
-                                    return downloadChunk(downloadPath, outputStream, file, points, 0);
-                                } catch (Exception e) {
-                                    throw new IFTPException(e);
+                                for (int i = 0; i < chunkCount; i++) {
+                                    final long startPoint = i * chunkSize;
+                                    final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1: (i + 1) * chunkSize - 1;
+                                    points.put(startPoint, endPoint); // 写入缓存作为断点续传
                                 }
-                            }, completableFutureThreadPool
-                    );
-                } else {
-                    return this.downloadFile(downloadPath, outputStream);
-                }
+                                return downloadChunk(downloadPath, outputStream, file, points, 0);
+                            } catch (Exception e) {
+                                throw new IFTPException(e);
+                            }
+                        }, completableFutureThreadPool
+                );
             } else {
-                log.warn("File is null. path = {}", downloadPath);
-                return CompletableFuture.completedFuture(Boolean.TRUE);
+                return this.downloadFile(downloadPath, outputStream);
             }
         } catch (Exception e) {
             throw new IFTPException(e);
@@ -266,7 +247,7 @@ public class IFTPClient extends FTPClient {
     private void doDownloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
         IFTPClientContext.ftpClientPoolFunction(properties,
                 client -> {
-                    try (InputStream inputStream = client.retrieveFileStream(encodePath(downloadPath))){
+                    try (InputStream inputStream = client.retrieveFileStream(downloadPath)){
                         if (Objects.nonNull(inputStream)) {
                             log.debug("Download chunk. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
                             byte[] buffer = new byte[1024 * 64];
@@ -295,7 +276,7 @@ public class IFTPClient extends FTPClient {
      */
     public synchronized void uploadFile(String uploadPath, InputStream inputStream) {
         try (BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream)) {
-            boolean isStore = this.storeFile(encodePath(uploadPath), bufferedInputStream);
+            boolean isStore = this.storeFile(uploadPath, bufferedInputStream);
             if (isStore) {
                 log.debug("Upload file success. path = {}", uploadPath);
             } else {
@@ -313,7 +294,7 @@ public class IFTPClient extends FTPClient {
      */
     public synchronized void moveFile(String sourcePath, String targetPath) {
         try {
-            boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
+            boolean isRename = this.rename(sourcePath, targetPath);
             if (isRename) {
                 log.debug("Move file success. source path = {}, target path = {}", sourcePath, targetPath);
             } else {
@@ -332,7 +313,7 @@ public class IFTPClient extends FTPClient {
     public synchronized void copyFile(String sourcePath, String targetPath) {
         try (ByteArrayOutputStream memory = new ByteArrayOutputStream()){
             try (BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(memory)){
-                boolean isDownload = this.retrieveFile(encodePath(sourcePath), bufferedOutputStream);
+                boolean isDownload = this.retrieveFile(sourcePath, bufferedOutputStream);
                 if (isDownload) {
                     log.debug("Copy - download file success. path = {}", sourcePath);
                 } else {
@@ -341,7 +322,7 @@ public class IFTPClient extends FTPClient {
             }
 
             try (BufferedInputStream bufferedInputStream = new BufferedInputStream(new ByteArrayInputStream(memory.toByteArray()))){
-                boolean isUpload = this.storeFile(encodePath(targetPath), bufferedInputStream);
+                boolean isUpload = this.storeFile(targetPath, bufferedInputStream);
                 if (isUpload) {
                     log.debug("Copy - upload file success. path = {}", targetPath);
                 } else {
@@ -353,15 +334,6 @@ public class IFTPClient extends FTPClient {
         }
     }
 
-
-    /**
-     * 路径编码
-     * @param filePath 文件路径
-     * @return 编码后路径
-     */
-    private String encodePath(String filePath) {
-        return new String(filePath.getBytes(StandardCharsets.UTF_8), Charset.forName(properties.getEncoding()));
-    }
 
 
     /**

@@ -56,12 +56,12 @@ public class DataGatherJob {
      * @param tempPath 系统临时路径
      * @param minioPath Minio 同步路径
      */
-    public void major(String ftpPath, String tempPath, String minioPath) {
-        Path path = Path.of(tempPath, String.format("%s-%s", flowId, file.getName()));
+    public void major( String ftpPath, String minioPath) {
+        Path path = Path.of(System.getProperty("java.io.tmpdir"), String.format("%s-%s", flowId, file.getName()));
         try {
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(Files.newOutputStream(path))) {
                 log.debug("[{}] -> Downloading ftp major file. file path = {}, size = {} ({}mb)", flowId, ftpPath, file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                CompletableFuture<Boolean> future = ftpClient.downloadPartFile(ftpPath, bufferedOutputStream);
+                CompletableFuture<Boolean> future = ftpClient.downloadPartFile(file, ftpPath, bufferedOutputStream);
                 log.debug("[{}] -> Download ftp major file. result = {}", flowId, future.get());
             }
             try (BufferedInputStream bufferedInputStream = new BufferedInputStream(Files.newInputStream(path))){

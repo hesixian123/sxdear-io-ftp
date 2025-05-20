@@ -81,7 +81,7 @@ public class Demo {
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(Files.newOutputStream(Paths.get(DOWNLOAD_PATH + filename)))) {
 //                boolean isSuccess = client.retrieveFile(encodePath(remotePath), bufferedOutputStream);
                 System.out.println("下载："+filename);
-                client.downloadPartFile(remotePath, bufferedOutputStream);
+//                client.downloadPartFile(remotePath, bufferedOutputStream);
 //                boolean isSuccess = client.downloadPartFile(encodePath(remotePath), bufferedOutputStream);
 //                if (isSuccess) {
 //                    System.out.println("下载成功：" + filename);

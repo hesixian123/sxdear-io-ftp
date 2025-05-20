@@ -48,29 +48,13 @@ public class DataGatherManager implements ApplicationRunner, ApplicationContextA
             new ThreadPoolExecutor.DiscardOldestPolicy()
     );
 
-    public static Integer minorQueueSize() {
-        return DataGatherManager.minorFileGatherThreadPool.getQueue().size();
-    }
-
-    public static Integer majorQueueSize() {
-        return DataGatherManager.majorFileGatherThreadPool.getQueue().size();
-    }
-
-    public static Integer deadLetterQueueSize() {
-        return DataGatherManager.deadLetterQueue.size();
-    }
-
-
-
-    private static final String SYSTEM_PATH = "C:\\Users\\19740\\Desktop\\download\\";
-
     private FtpClientProperties mockProperties() {
         FtpClientProperties ftpClientProperties = new FtpClientProperties();
         ftpClientProperties.setAddress("43.139.38.23");
         ftpClientProperties.setPort(21);
         ftpClientProperties.setUsername("hsx");
         ftpClientProperties.setPassword("123456Hsx.");
-        ftpClientProperties.setEncoding(StandardCharsets.ISO_8859_1.name());
+        ftpClientProperties.setEncoding(StandardCharsets.UTF_8.name());
         ftpClientProperties.setMode(FtpClientProperties.Mode.PASV);
         return ftpClientProperties;
     }
@@ -111,7 +95,7 @@ public class DataGatherManager implements ApplicationRunner, ApplicationContextA
                     ftpClient -> {
                         log.debug("doMajorFileGather -> {}", jobInfo.getFile().getName());
                         DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, mockMinioClient(), jobInfo.getFile(), System.currentTimeMillis());
-                        dataGatherJob.major(jobInfo.getDownloadPath(), SYSTEM_PATH, jobInfo.getUploadPath());
+                        dataGatherJob.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
                     }
             );
         } catch (Exception e) {
