@@ -142,7 +142,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
         jobInfo.getFuture().thenAccept(
                 syncFileInfo -> {
                     log.debug("[{}] -> Origin file process. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
-                    Boolean isOriginFilePolicySuccess = IFTPClientContext.ftpClientPoolStream(ftpClientProperties,
+                    IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
                             subClient -> {
                                 Path backPath = Path.of(path, dataGatherProperties.getBackFilePath(), file.getName());
                                 String targetPath = FileUtils.pathToLinux(backPath);
@@ -162,7 +162,6 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                     }
                                 }
                                 log.info("[{}] -> Origin file process finished. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
-                                return Boolean.TRUE;
                             }
                     );
                     if (Objects.nonNull(syncFileInfo.getTempPath())) {
@@ -173,7 +172,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                             log.warn("[{}] -> Temp  file does not exist or is occupied. file name = {}", gatherDevice, path);
                         }
                     }
-                    log.info("[{}] -> Origin file process finished. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
+                    log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
                     DataGatherMonitor.MonitorRunningFile.removeMonitorFile(gatherNode, gatherDevice, file.getName());
                 }
         );
