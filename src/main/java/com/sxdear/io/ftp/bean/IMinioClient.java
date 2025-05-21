@@ -3,6 +3,7 @@ package com.sxdear.io.ftp.bean;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Multimaps;
+import com.sxdear.io.ftp.config.IMinioProperties;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import io.minio.*;
 import io.minio.errors.*;
@@ -10,7 +11,8 @@ import io.minio.http.Method;
 import io.minio.messages.ListPartsResult;
 import io.minio.messages.Part;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.codec.binary.Hex;
+import okhttp3.Dispatcher;
+import okhttp3.OkHttpClient;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.ByteArrayInputStream;
@@ -18,59 +20,75 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.DigestInputStream;
 import java.security.InvalidKeyException;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 @Slf4j
 public class IMinioClient extends MinioAsyncClient {
 
-    private final String bucket;
+    private final IMinioProperties properties;
 
-    public IMinioClient(String endpoint, String accessKey, String secretKey, String bucket) {
+    public IMinioClient(IMinioProperties iMinioProperties, ThreadPoolExecutor minioDispatcherThreadPool) {
         super(
-                MinioAsyncClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build()
+
+                MinioAsyncClient.builder()
+                        .endpoint(iMinioProperties.getEndpoint())
+                        .credentials(iMinioProperties.getAccessKey(), iMinioProperties.getSecretKey())
+                        .httpClient(
+                                new OkHttpClient.Builder()
+                                        .connectTimeout(iMinioProperties.getConnect().getConnectTimeout().getSeconds(), TimeUnit.SECONDS)
+                                        .readTimeout(iMinioProperties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS)
+                                        .writeTimeout(iMinioProperties.getConnect().getWriteTimeout().getSeconds(), TimeUnit.SECONDS)
+                                        .dispatcher(
+                                                dispatcher(iMinioProperties, minioDispatcherThreadPool)
+                                        )
+                                        .build()
+                        )
+                        .build()
         );
         try {
-            CompletableFuture<Boolean> bucketExists = this.bucketExists(BucketExistsArgs.builder().bucket(bucket).build());
+            CompletableFuture<Boolean> bucketExists = this.bucketExists(BucketExistsArgs.builder().bucket(iMinioProperties.getBucketName()).build());
             if (Boolean.TRUE.equals(bucketExists.get())) {
-                this.bucket = bucket;
+                this.properties = iMinioProperties;
             } else {
-                throw new IFTPException("Bucket does not exist, bucket: " + bucket);
+                throw new IFTPException("Bucket does not exist, bucket: " + iMinioProperties.getBucketName());
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            throw new IFTPException("Check bucket exception, bucket: " + bucket, e);
+            throw new IFTPException("Check bucket exception, bucket: " + iMinioProperties.getBucketName(), e);
         }
 
     }
 
-    /**
-     * 上传文件
-     * @param path 上传路径
-     * @param inputStream 文件输入流
-     * @return 上传文件预签名 URL，默认 7 天有效
-     */
-    public String upload(String path, InputStream inputStream) {
+    private static Dispatcher dispatcher(IMinioProperties iMinioProperties, ThreadPoolExecutor threadPool) {
+        Dispatcher dispatcher = new Dispatcher(threadPool);
+        dispatcher.setMaxRequests(iMinioProperties.getRequest().getMaxRequests());
+        dispatcher.setMaxRequestsPerHost(iMinioProperties.getRequest().getMaxRequestsPerHost());
+        return dispatcher;
+    }
+
+    public IMinioProperties properties() {
+        return properties;
+    }
+
+    public String upload(String path, String contentType, InputStream inputStream, long filesize) {
         try {
-            MessageDigest digest = MessageDigest.getInstance("MD5");
-            DigestInputStream digestInputStream = new DigestInputStream(inputStream, digest);
-            String contentType = Files.probeContentType(Path.of(path));
+            CommonUploadArgs args = CommonUploadArgs.builder().bucket(properties.getBucketName()).object(path).build();
             CompletableFuture<ObjectWriteResponse> objectWriteResponseCompletableFuture = this.putObject(
                     PutObjectArgs.builder()
-                            .bucket(bucket)
+                            .bucket(properties.getBucketName())
                             .object(path)
-                            .stream(digestInputStream, digestInputStream.available(), -1)
+                            .stream(inputStream, filesize, -1)
                             .contentType(StringUtils.isNotBlank(contentType) ? String.format("%s; charset=utf-8", contentType) : "application/octet-stream; charset=utf-8")
                             .build()
             );
@@ -81,23 +99,24 @@ public class IMinioClient extends MinioAsyncClient {
                             log.error("Upload minio failed, path = {}", path, exception);
                         } else {
                             log.debug("Upload minio success. path = {}, md5 = {}", path, response.etag());
-                            String md5Hex = Hex.encodeHexString(digest.digest()).toLowerCase();
-                            String minioMd5 = response.etag();
-                            if (!md5Hex.equals(minioMd5)) {
-                                throw new IFTPException("File damage. Local md5 = " + md5Hex + ", MinIO md5=" + minioMd5);
+                            Boolean isUpload = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+                            if (Boolean.TRUE.equals(isUpload)) {
+                                try {
+                                    return this.getPresignedObjectUrl(
+                                            GetPresignedObjectUrlArgs.builder()
+                                                    .method(Method.GET)
+                                                    .bucket(properties.getBucketName())
+                                                    .object(response.object())
+                                                    .expiry(Math.toIntExact(properties.getPreSignatureUrlExpireDays().toDays()), TimeUnit.DAYS)
+                                                    .build()
+                                    );
+                                } catch (Exception e) {
+                                    throw new IFTPException("Upload minio failed. path = " + path, e);
+                                }
+                            } else {
+                                log.warn("Upload minio failed, path = {}", path);
                             }
-                            try {
-                                return this.getPresignedObjectUrl(
-                                        GetPresignedObjectUrlArgs.builder()
-                                                .method(Method.GET)
-                                                .bucket(bucket)
-                                                .object(response.object())
-                                                .expiry(7, TimeUnit.DAYS)
-                                                .build()
-                                );
-                            } catch (Exception e) {
-                                throw new IFTPException("Upload minio failed. path = " + path, e);
-                            }
+
                         }
                         return StringUtils.EMPTY;
                     }
@@ -108,44 +127,63 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 分片上传
-     * @param path 上传路径
-     * @param inputStream 输入流
-     * @return 预签名 URL，默认7天有效
-     */
-    public String multipartUpload(String path, InputStream inputStream) {
-        CommonUploadArgs args = CommonUploadArgs.builder().bucket(bucket).object(path).build();
-        String uploadId = this.applyForUploadId(args);
-        log.debug("Upload id {}", uploadId);
-        try {
-            byte[] buffer = new byte[5 * 1024 * 1024];
-            List<Part> parts = new ArrayList<>();
-            int number = 1;
-            int bytesRead;
-            long totalSize = 0;
 
-            while ((bytesRead = inputStream.read(buffer)) != -1) {
-                ByteArrayInputStream chunk = new ByteArrayInputStream(buffer, 0, bytesRead);
-                UploadPartResponse response = this.uploadPart(args, chunk, uploadId, number);
-
-                parts.add(new Part(number, response.etag()));
-                number++;
-                totalSize += bytesRead;
+    public String multipartUpload(String path, InputStream inputStream, long filesize) {
+        CommonUploadArgs args = CommonUploadArgs.builder().bucket(properties.getBucketName()).object(path).build();
+        String uploadId = retryable(properties.getConnect().getRetries(), new RetryFunction<>() {
+            @Override
+            public boolean qualifier(CompletableFuture<String> value) {
+                String uploadId = value.handle(
+                        (result, exception) -> {
+                            if (Objects.nonNull(exception)) {
+                                if (exception instanceof TimeoutException) {
+                                    log.warn("Get minio upload id timeout.");
+                                } else {
+                                    log.error("Apply upload id failed, args = {}", args, exception);
+                                }
+                                return StringUtils.EMPTY;
+                            }
+                            log.debug("UploadId -> {}", result);
+                            return result;
+                        }
+                ).join();
+                return StringUtils.isBlank(uploadId);
             }
 
-            Boolean isCompleteBefore = this.validateCompleteMultipartUploadBefore(args, uploadId, number - 1);
-            if (Boolean.TRUE.equals(isCompleteBefore)) {
-                ObjectWriteResponse response = this.completeMultipartUpload(args, uploadId, parts.toArray(new Part[0]));
-                Boolean isCompleteAfter = this.validateCompleteMultipartUploadAfter(args, response.etag(), totalSize);
-                if (Boolean.TRUE.equals(isCompleteAfter)) {
-                    GetPresignedObjectUrlArgs urlArgs = GetPresignedObjectUrlArgs.builder()
-                            .method(Method.GET)
-                            .bucket(bucket)
-                            .object(path)
-                            .expiry(7, TimeUnit.DAYS)
-                            .build();
-                    return this.getFileUrl(urlArgs);
+            @Override
+            public CompletableFuture<String> retry() {
+                return applyForUploadId(args);
+            }
+        });
+
+        try {
+            if (StringUtils.isNotBlank(uploadId)) {
+                byte[] buffer = new byte[properties.getBaseChunkSize()];
+                List<Part> parts = new ArrayList<>();
+                int number = 1;
+                int bytesRead;
+
+                while ((bytesRead = inputStream.read(buffer)) != -1) {
+                    ByteArrayInputStream chunk = new ByteArrayInputStream(buffer, 0, bytesRead);
+                    UploadPartResponse response = this.uploadPart(args, chunk, uploadId, number);
+
+                    parts.add(new Part(number, response.etag()));
+                    number++;
+                }
+
+                Boolean isCompleteBefore = this.validateCompleteMultipartUploadBefore(args, uploadId, number - 1);
+                if (Boolean.TRUE.equals(isCompleteBefore)) {
+                    ObjectWriteResponse response = this.completeMultipartUpload(args, uploadId, parts.toArray(new Part[0]));
+                    Boolean isCompleteAfter = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+                    if (Boolean.TRUE.equals(isCompleteAfter)) {
+                        GetPresignedObjectUrlArgs urlArgs = GetPresignedObjectUrlArgs.builder()
+                                .method(Method.GET)
+                                .bucket(properties.getBucketName())
+                                .object(path)
+                                .expiry(Math.toIntExact(properties.getPreSignatureUrlExpireDays().toDays()), TimeUnit.DAYS)
+                                .build();
+                        return this.getFileUrl(urlArgs);
+                    }
                 }
             }
             return StringUtils.EMPTY;
@@ -157,11 +195,6 @@ public class IMinioClient extends MinioAsyncClient {
 
 
 
-    /**
-     * 下载文件
-     * @param minioPath minio 文件路径
-     * @param downloadPath 下载文件存储路径
-     */
     public void download(String minioPath, String downloadPath) {
         try {
             Path path = Path.of(downloadPath);
@@ -170,11 +203,11 @@ public class IMinioClient extends MinioAsyncClient {
             }
             CompletableFuture<Void> downloadCompletableFuture = this.downloadObject(
                     DownloadObjectArgs.builder()
-                            .bucket(bucket)
+                            .bucket(properties.getBucketName())
                             .object(minioPath)
                             .filename(downloadPath)
                             .build()
-            );
+            ).orTimeout(properties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS);
 
             downloadCompletableFuture
                     .handle(
@@ -194,28 +227,29 @@ public class IMinioClient extends MinioAsyncClient {
 
     }
 
-    /**
-     * 申请上传 ID
-     * @param args 参数
-     * @return 上传 ID
-     */
-    private String applyForUploadId(CommonUploadArgs args) {
+    private interface RetryFunction<T> {
+
+        boolean qualifier(CompletableFuture<T> value);
+
+        CompletableFuture<T> retry();
+    }
+
+    private <T> T retryable(Integer retries, RetryFunction<T> function) {
+        CompletableFuture<T> valueFuture;
+        do {
+            valueFuture = function.retry();
+            retries--;
+        } while (function.qualifier(valueFuture) && retries > 0);
+        return valueFuture.join();
+    }
+
+    private CompletableFuture<String> applyForUploadId(CommonUploadArgs args) {
         try {
             return this.createMultipartUploadAsync(args.bucket(), args.region(), args.object(), args.headers(), args.extraQueryParams())
-                    .orTimeout(10, TimeUnit.SECONDS)
-                    .handle(
-                            (response, exception) -> {
-                                if (Objects.nonNull(exception)) {
-                                    if (exception instanceof TimeoutException) {
-                                        log.warn("Upload timeout, bucket = {}, object = {}", args.bucket(), args.object());
-                                    } else {
-                                        log.error("Apply upload id failed, args = {}", args, exception);
-                                    }
-                                }
-                                return response.result().uploadId();
-                            }
-                    )
-                    .join();
+                    .orTimeout(properties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS)
+                    .thenApply(
+                            response -> response.result().uploadId()
+                    );
         } catch (InsufficientDataException
                  | InternalException
                  | InvalidKeyException
@@ -228,14 +262,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 上传分片
-     * @param args 参数
-     * @param data 上传输入流
-     * @param uploadId 上传 ID
-     * @param partNumber 分片 ID
-     * @return 上传分片响应
-     */
     private UploadPartResponse uploadPart(CommonUploadArgs args, ByteArrayInputStream data, String uploadId, Integer partNumber) {
         try {
             return this.uploadPartAsync(args.bucket(), args.region(), args.object(), data, data.available(), uploadId, partNumber, args.extraHeaders(), args.extraQueryParams())
@@ -258,13 +284,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 通过预签名 URL 直传
-     * @param args 参数
-     * @param uploadId 上传ID
-     * @param partNumber 分片ID
-     * @return 预签名 URL
-     */
     private String preSignaturePartUrl(GetPresignedObjectUrlArgs args, String uploadId, Integer partNumber) {
         Multimap<String, String> queryParams = HashMultimap.create();
         if (args.extraQueryParams() != null) {
@@ -290,12 +309,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 查询指定对象上传分片列表
-     * @param args 参数
-     * @param uploadId 上传ID
-     * @return 分片列表
-     */
     private ListPartsResponse listParts(CommonUploadArgs args, String uploadId) {
         try {
             return this.listPartsAsync(args.bucket(), args.region(), args.object(), ObjectWriteArgs.MAX_MULTIPART_COUNT, null, uploadId, args.extraHeaders(), args.extraQueryParams())
@@ -319,13 +332,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 合并分片
-     * @param args 参数
-     * @param uploadId 上传ID
-     * @param parts 分片信息
-     * @return 合并分片响应
-     */
     private ObjectWriteResponse completeMultipartUpload(CommonUploadArgs args, String uploadId, Part[] parts) {
         try {
             return this.completeMultipartUploadAsync(args.bucket(), args.region(), args.object(), uploadId, parts, args.extraHeaders(), args.extraQueryParams())
@@ -349,13 +355,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 合并分片前验证分片数量
-     * @param args 参数
-     * @param uploadId 上传ID
-     * @param objectPartSize 分片数量
-     * @return 验证是否成功
-     */
     private Boolean validateCompleteMultipartUploadBefore(CommonUploadArgs args, String uploadId, int objectPartSize) {
         ListPartsResponse listPartsResponse = this.listParts(args, uploadId);
         Optional<List<Part>> partsOptional = Optional.ofNullable(listPartsResponse).map(ListPartsResponse::result).map(ListPartsResult::partList);
@@ -374,13 +373,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 分片合并后验证对象完整性
-     * @param args 参数
-     * @param etag MD5 摘要
-     * @param size 对象大小
-     * @return 上传对象是否完整
-     */
     private Boolean validateCompleteMultipartUploadAfter(CommonUploadArgs args, String etag, long size) {
         try {
             StatObjectResponse response = this.statObjectAsync(
@@ -407,11 +399,6 @@ public class IMinioClient extends MinioAsyncClient {
         }
     }
 
-    /**
-     * 终止分片上传
-     * @param args 参数
-     * @param uploadId 上传ID
-     */
     private void abortMultipartUpload(CommonUploadArgs args, String uploadId) {
         try {
             this.abortMultipartUploadAsync(args.bucket(), args.region(), args.object(), uploadId, args.extraHeaders(), args.extraQueryParams())
@@ -436,11 +423,6 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    /**
-     * 获取文件链接地址
-     * @param args 参数
-     * @return 预签名 URL
-     */
     private String getFileUrl(GetPresignedObjectUrlArgs args) {
         try {
             return this.getPresignedObjectUrl(args);

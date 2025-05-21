@@ -1,0 +1,69 @@
+server:
+  port: 8383
+
+logging:
+  level:
+    com.sxdear.io.ftp.*: debug
+
+data:
+  gather:
+    pool:
+      max-idle: 4
+      min-idle: 2
+      max-total: 8
+      max-wait: PT15S
+    minio:
+      endpoint: http://43.139.38.23:9000
+      access-key: SQ0NBWr2wDNkwnP79C4u
+      secret-key: 0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF
+      bucket-name: hsx-minio
+      base-path: ${spring.profiles.active}/device/
+      base-chunk-size: 5MB
+      pre-signature-url-expire-days: P7D
+      connect:
+        connect-timeout: PT10S
+        read-timeout: PT10S
+        write-timeout: PT10S
+        retries: 5
+    ftp:
+      expire-time-rate: 1.5
+      read-timeout: PT10S
+      connect-timeout: PT10S
+      sing-point-client-count: 100
+      buffer-size: 16KB
+      minor-major-Threshold: 3MB
+      dead-retry: 5
+      thread-max-count: 2
+      part:
+        base-chunk-size: 1MB
+        base-chunk-count: 3
+        retry-max-count: 5
+
+
+
+spring:
+  application:
+    name: sxdear-io-ftp
+  profiles:
+    active: local
+  data:
+    redis:
+      host: 43.139.38.23
+      port: 7379
+      password: root
+  redis:
+    redisson:
+      config: |
+        singleServerConfig:
+          address: "redis://43.139.38.23:7379"
+          password: "root"
+          connectionMinimumIdleSize: 10
+          connectionPoolSize: 64
+          idleConnectionTimeout: 10000
+          connectTimeout: 10000
+          timeout: 3000
+          retryAttempts: 3
+          retryInterval: 1500
+  
+
+

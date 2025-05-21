@@ -1,0 +1,179 @@
+package com.sxdear.io.ftp.bean;
+
+import com.sxdear.io.ftp.exceptions.IFTPException;
+import io.netty.util.concurrent.DefaultThreadFactory;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import org.apache.commons.pool2.PooledObjectState;
+import org.apache.commons.pool2.impl.DefaultPooledObject;
+import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.stream.Collectors;
+
+@Component
+public class DataGatherMonitor {
+
+    private static List<ThreadPoolExecutor> threadPools;
+
+    @Autowired
+    public void setThreadPools(List<ThreadPoolExecutor> threadPools) {
+        synchronized (this) {
+            DataGatherMonitor.threadPools = threadPools;
+        }
+    }
+
+    private static Map<String, Map<Object, Long>> ftpClientMonitor() {
+        return IFTPClientContext.getFtpClientFactoryPools().entrySet().stream().collect(Collectors.toMap(
+                Map.Entry::getKey,
+                entry -> entry.getValue().listAllObjects().stream().collect(Collectors.groupingBy(DataGatherMonitor::getClientState, Collectors.counting()))
+        ));
+    }
+
+    private static Map<PooledObjectState, Long> minioClientMonitor() {
+        return IMinioClientContext.getMinioClientPools().listAllObjects().stream().collect(Collectors.groupingBy(DataGatherMonitor::getClientState, Collectors.counting()));
+    }
+
+    private static List<ThreadPoolInfo> threadPoolMonitor() {
+        return threadPools.stream().map(
+                pool -> new ThreadPoolInfo(getPoolName(pool), pool.getCorePoolSize(), pool.getActiveCount(), pool.getPoolSize(), pool.getQueue().size())
+        ).collect(Collectors.toList());
+    }
+
+    private static PooledObjectState getClientState(DefaultPooledObjectInfo objectInfo) {
+        try {
+            Field pooledObject = objectInfo.getClass().getDeclaredField("pooledObject");
+            pooledObject.setAccessible(true);
+            Object object = pooledObject.get(objectInfo);
+            if (Objects.nonNull(object) && object instanceof DefaultPooledObject) {
+                DefaultPooledObject defaultPooledObject = (DefaultPooledObject) object;
+                return defaultPooledObject.getState();
+            }
+            throw new IFTPException("The connection status was not obtained.");
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            throw new IFTPException(e);
+        }
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ThreadPoolInfo {
+
+        private String name;
+
+        private Integer core;
+
+        private Integer active;
+
+        private Integer size;
+
+        private Integer queue;
+
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class GatherMonitorInfo {
+
+        private Map<String, Map<Object, Long>> ftpClientMonitor;
+
+        Map<PooledObjectState, Long> minioClientMonitor;
+
+        private List<ThreadPoolInfo> threadPoolMonitor;
+
+        private Map<String, Map<String, List<String>>> deadJobQueueSize;
+
+        private Map<String, Map<String, List<String>>> monitorRunningFiles;
+
+        private Map<String, Map<String, Integer[]>> monitorQueueSize;
+    }
+
+    private static String getPoolName(ThreadPoolExecutor executor) {
+        try {
+            ThreadFactory factory = executor.getThreadFactory();
+            if (factory instanceof DefaultThreadFactory) {
+                Field prefixField = factory.getClass().getDeclaredField("prefix");
+                prefixField.setAccessible(true);
+                return (String) prefixField.get(factory);
+            }
+        } catch (Exception e) {
+            return "UnnamedPool-" + executor.hashCode();
+        }
+        return "CustomFactoryPool";
+    }
+
+    public static GatherMonitorInfo gatherMonitor() {
+        return new GatherMonitorInfo(
+                ftpClientMonitor(),
+                minioClientMonitor(),
+                threadPoolMonitor(),
+                MonitorDateGatherInstance.getMonitorDeadFiles(),
+                MonitorRunningFile.getMonitorRunningFiles(),
+                MonitorDateGatherInstance.getMonitorQueueSize()
+        );
+    }
+
+
+    public static class MonitorRunningFile {
+
+        private MonitorRunningFile() {}
+
+        @Getter
+        private static final Map<String, Map<String, List<String>>> monitorRunningFiles = new ConcurrentHashMap<>();
+
+        public static void removeMonitorFile(String gatherNode, String gatherDevice, String filename) {
+            Optional.of(monitorRunningFiles)
+                    .map(m1 -> m1.get(gatherNode))
+                    .map(m2 -> m2.get(gatherDevice))
+                    .ifPresent(set -> set.remove(filename));
+        }
+
+        public static void removeMonitorByGatherDevice(String gatherNode, String gatherDevice) {
+            Optional.of(monitorRunningFiles)
+                    .map(m1 -> m1.get(gatherNode))
+                    .ifPresent(m2 -> m2.remove(gatherDevice));
+        }
+
+        public static void addMonitorFile(String gatherNode, String gatherDevice, String filename) {
+            monitorRunningFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>()).computeIfAbsent(gatherDevice, f -> new CopyOnWriteArrayList<>()).add(filename);
+        }
+
+        public static void removeMonitorByGatherNode(String gatherNode) {
+            monitorRunningFiles.remove(gatherNode);
+        }
+
+    }
+
+    public static class MonitorDateGatherInstance {
+
+        private MonitorDateGatherInstance() {}
+
+        public static void removeByGatherNode(String gatherNode) {
+            DataGatherFactory.removeByGatherNode(gatherNode);
+        }
+
+        public static void removeByGatherDevice(String gatherNode, String gatherDevice) {
+            DataGatherFactory.removeByGatherDevice(gatherNode, gatherDevice);
+        }
+
+        public static Map<String, Map<String, List<String>>> getMonitorDeadFiles() {
+            return DataGatherFactory.monitorDeadFiles();
+        }
+
+        public static Map<String, Map<String, Integer[]>> getMonitorQueueSize() {
+            return DataGatherFactory.monitorQueueSize();
+        }
+
+    }
+
+}

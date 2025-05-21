@@ -14,15 +14,9 @@ public class FileFilterChain {
         this.interceptor = interceptor;
         this.next = new FileFilterChain();
         return this.next;
-    };
+    }
 
     public boolean accept(FTPFile file, FilterProperties properties) {
-        if (Objects.nonNull(interceptor)) {
-            boolean filtered = interceptor.filter(file, properties);
-            if (filtered) {
-                return next.accept(file, properties);
-            }
-        }
-        return Boolean.FALSE;
+        return Objects.nonNull(interceptor) ? interceptor.filter(file, properties) && next.accept(file, properties) : Boolean.TRUE;
     }
 }

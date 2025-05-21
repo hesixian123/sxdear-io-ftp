@@ -12,8 +12,8 @@ public interface FileInterceptor {
     boolean filter(FTPFile file, FilterProperties properties);
 
     static boolean defaultFilter(FTPFile file, FilterProperties properties) {
-        FileFilterChain fileFilterChain = new FileFilterChain()
-                .addFilter((f, p) -> p.getFileType().judge(f))
+        FileFilterChain fileFilterChain = new FileFilterChain();
+        fileFilterChain.addFilter((f, p) -> p.getFileType().judge(f))
                 .addFilter(
                         (f, p) -> {
                             List<PathMatcher> filenameRegexes = p.getFilenameRegexes();

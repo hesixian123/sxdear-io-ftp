@@ -12,36 +12,22 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Getter
 @Setter
 @ToString
 public class FilterProperties {
-
-    /**
-     * 文件类型
-     */
     private FileType fileType;
-
-    /**
-     * 文件后缀通配符
-     */
     private List<PathMatcher> filenameRegexes;
-
-    /**
-     * 文件大小
-     */
     private Long fileSize;
-
-    /**
-     * 文件时间戳
-     */
     private LocalDateTime time;
 
-    public void setFilenameRegexes(String... filenameRegexes) {
+    public FilterProperties filenameRegexes(String... filenameRegexes) {
         this.filenameRegexes = ArrayUtils.isNotEmpty(filenameRegexes) ?
-                Arrays.stream(filenameRegexes).map(regex -> FileSystems.getDefault().getPathMatcher(String.format("glob:%s", regex))).toList() :
+                Arrays.stream(filenameRegexes).map(regex -> FileSystems.getDefault().getPathMatcher(String.format("glob:%s", regex))).collect(Collectors.toList()) :
                 Collections.emptyList();
+        return this;
     }
 
     public static FilterProperties defaultFilterConfig() {

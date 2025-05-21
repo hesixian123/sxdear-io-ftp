@@ -1,14 +1,17 @@
 package com.sxdear.io.ftp.bean;
 
+import com.sxdear.io.ftp.config.SyncFileInfoGather;
+import com.sxdear.io.ftp.constants.Constants;
 import com.sxdear.io.ftp.exceptions.IFTPException;
-import com.sxdear.io.ftp.utils.FileUtils;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPFile;
 
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 @Slf4j
 public class DataGatherJob {
@@ -17,67 +20,79 @@ public class DataGatherJob {
 
     private final IMinioClient minioClient;
 
-    private final Long flowId;
+    private final String gatherDevice;
 
     private final FTPFile file;
 
-    public DataGatherJob(IFTPClient ftpClient, IMinioClient minioClient, FTPFile file, Long flowId) {
+    public DataGatherJob(IFTPClient ftpClient, IMinioClient minioClient, FTPFile file, String gatherDevice) {
         this.ftpClient = ftpClient;
         this.minioClient = minioClient;
         this.file = file;
-        this.flowId = flowId;
+        this.gatherDevice = gatherDevice;
     }
 
-    /**
-     * 小文件采集
-     * @param ftpPath FTP 采集路径
-     * @param minioPath Minio 同步路径
-     */
-    public void minor(String ftpPath, String minioPath) {
+    public SyncFileInfoGather minor(String ftpPath, String minioPath) {
         try (ByteArrayOutputStream memory = new ByteArrayOutputStream()){
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(memory)) {
-                log.debug("[{}] -> Downloading ftp minor file. file path = {}, size = {} ({}mb)", flowId, ftpPath, file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                CompletableFuture<Boolean> future = ftpClient.downloadFile(ftpPath, bufferedOutputStream);
-                log.debug("[{}] -> Download ftp minor file. result = {}", flowId, future.get());
+                log.debug("[{}] -> Downloading ftp minor file. file name = {}", gatherDevice, file.getName());
+                CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadFile(ftpPath, bufferedOutputStream);
+                log.info("[{}] -> Download ftp minor file {}. file name = {}", gatherDevice, Boolean.TRUE.equals(downloadResultFuture.get()) ? "succeeded" : "failed", file.getName());
             }
             try (BufferedInputStream bufferedInputStream = new BufferedInputStream(new ByteArrayInputStream(memory.toByteArray()))){
-                log.debug("[{}] -> Uploading minio minor file. file path = {}, size = {} ({}mb)", flowId, ftpPath, file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                String uploadMinioPath = minioClient.multipartUpload(minioPath, bufferedInputStream);
-                log.debug("[{}] -> Upload minio minor file. url = {}", flowId, uploadMinioPath);
+                log.debug("[{}] -> Uploading minio minor file. file name = {}", gatherDevice, file.getName());
+                String contentType = Files.probeContentType(Path.of(minioPath));
+                contentType = StringUtils.isBlank(contentType) ? "application/octet-stream" : contentType;
+                String uploadMinioPath = minioClient.upload(minioPath, contentType, bufferedInputStream, file.getSize());
+                if (StringUtils.isNotBlank(uploadMinioPath)) {
+                    log.info("[{}] -> Upload minio minor file succeeded. file name = {}", gatherDevice, file.getName());
+                    log.debug("[{}] -> Upload minio minor file succeeded. file name = {}, url = {}", gatherDevice, file.getName(), uploadMinioPath);
+                } else {
+                    log.warn("[{}] -> Upload minio minor file failed. file name = {}", gatherDevice, file.getName());
+                }
+                return new SyncFileInfoGather().contentType(contentType).minioUrl(uploadMinioPath);
             }
-        } catch (Exception e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IFTPException(e);
+        } catch (IOException | ExecutionException e) {
             throw new IFTPException(e);
         }
     }
 
-    /**
-     * 大文件采集
-     * @param ftpPath FTP 采集路径
-     * @param tempPath 系统临时路径
-     * @param minioPath Minio 同步路径
-     */
-    public void major( String ftpPath, String minioPath) {
-        Path path = Path.of(System.getProperty("java.io.tmpdir"), String.format("%s-%s", flowId, file.getName()));
+    public SyncFileInfoGather major(String ftpPath, String minioPath) {
         try {
-            try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(Files.newOutputStream(path))) {
-                log.debug("[{}] -> Downloading ftp major file. file path = {}, size = {} ({}mb)", flowId, ftpPath, file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                CompletableFuture<Boolean> future = ftpClient.downloadPartFile(file, ftpPath, bufferedOutputStream);
-                log.debug("[{}] -> Download ftp major file. result = {}", flowId, future.get());
+            Path path = Path.of(Constants.LOCAL_TEMP_PATH.toString(), String.format("%s-%s", System.currentTimeMillis(), file.getName()));
+            try (
+                    OutputStream outputStream = Files.newOutputStream(path);
+                    InputStream inputStream = Files.newInputStream(path);
+            ){
+                try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)) {
+                    log.debug("[{}] -> Downloading ftp major file. file name = {}", gatherDevice, file.getName());
+                    CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadPartFile(ftpPath, bufferedOutputStream);
+                    log.info("[{}] -> Download ftp major file {}. file name = {}", gatherDevice, Boolean.TRUE.equals(downloadResultFuture.get()) ? "succeeded" : "failed", file.getName());
+                }
+                try (BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream)){
+                    log.debug("[{}] -> Uploading minio major file. file name = {}", gatherDevice, file.getName());
+                    String contentType = Files.probeContentType(Path.of(minioPath));
+                    String uploadMinioPath = minioClient.multipartUpload(minioPath, bufferedInputStream, file.getSize());
+                    if (StringUtils.isNotBlank(uploadMinioPath)) {
+                        log.info("[{}] -> Upload minio major file succeeded. file name = {}", gatherDevice, file.getName());
+                        log.debug("[{}] -> Upload minio major file succeeded. file name = {}, url = {}", gatherDevice, file.getName(), uploadMinioPath);
+                    } else {
+                        log.warn("[{}] -> Upload minio major file failed. file name = {}", gatherDevice, file.getName());
+                    }
+                    return new SyncFileInfoGather()
+                            .contentType(StringUtils.isBlank(contentType) ? "application/octet-stream" : contentType)
+                            .minioUrl(uploadMinioPath)
+                            .tempPath(path);
+                }
             }
-            try (BufferedInputStream bufferedInputStream = new BufferedInputStream(Files.newInputStream(path))){
-                log.debug("[{}] -> Uploading minio major file. file path = {}, size = {} ({}mb)", flowId, ftpPath, file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                String uploadMinioPath = minioClient.multipartUpload(minioPath, bufferedInputStream);
-                log.debug("[{}] -> Upload minio major file. url = {}", flowId, uploadMinioPath);
-            }
-        } catch (Exception e) {
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new IFTPException(e);
-        } finally {
-            try {
-                Files.delete(path);
-                log.debug("[{}] -> Remove temp file. file name = {}", flowId, path);
-            } catch (IOException e) {
-                log.warn("[{}] -> Temp  file does not exist or is occupied. file name = {}", flowId, path);
-            }
+        } catch (IOException | ExecutionException e) {
+            throw new IFTPException(e);
         }
     }
 }

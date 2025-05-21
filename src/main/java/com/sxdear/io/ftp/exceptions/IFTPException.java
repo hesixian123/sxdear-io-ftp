@@ -1,5 +1,8 @@
 package com.sxdear.io.ftp.exceptions;
 
+import lombok.Getter;
+
+@Getter
 public class IFTPException extends RuntimeException {
 
     public IFTPException(Throwable cause) {

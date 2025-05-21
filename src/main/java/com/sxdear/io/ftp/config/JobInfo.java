@@ -1,43 +1,26 @@
-package com.sxdear.io.ftp.bean;
+package com.sxdear.io.ftp.config;
 
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.net.ftp.FTPFile;
 
-/**
- * 采集文件任务信息
- */
+import java.util.concurrent.CompletableFuture;
+
 @Getter
 @Setter
 public class JobInfo {
 
-    /**
-     * 下载 ftp IP
-     */
-    private String ip;
-
-    /**
-     * 下载 ftp 端口
-     */
+    private String address;
     private Integer port;
-
-    /**
-     * 下载路径
-     */
     private String downloadPath;
-
-    /**
-     * 上传路径
-     */
     private String uploadPath;
-
-    /**
-     * 上传文件
-     */
     private FTPFile file;
+    private String gatherDevice;
 
-    public JobInfo ip(String ip) {
-        this.ip = ip;
+    CompletableFuture<SyncFileInfoGather> future;
+
+    public JobInfo address(String address) {
+        this.address = address;
         return this;
     }
 
@@ -58,6 +41,16 @@ public class JobInfo {
 
     public JobInfo file(FTPFile file) {
         this.file = file;
+        return this;
+    }
+
+    public JobInfo gatherDevice(String gatherDevice) {
+        this.gatherDevice = gatherDevice;
+        return this;
+    }
+
+    public JobInfo future(CompletableFuture<SyncFileInfoGather> future) {
+        this.future = future;
         return this;
     }
 }

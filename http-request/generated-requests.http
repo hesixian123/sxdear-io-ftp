@@ -1,0 +1,80 @@
+### 资源监控
+GET http://{{host}}:{{port}}/data/gather/monitor
+
+
+### 连接测试
+POST http://{{host}}:{{port}}/collect/manager/test?id=1
+Content-Type: application/x-www-form-urlencoded
+
+
+### 数据采集-web 测试
+
+#{
+#  "dataGatherProperties": {
+#    "enabled": true,                                  // 是否开启调度配置
+#    "clientId": -1,                                   // 连接对象 ID
+#    "scheduleType": "NORMAL",                         // 调度模式：NORMAL（普通）、PROFESSIONAL（专业）
+#    "frequency": {                                    // 采集频率配置，调度模式选择啥，哪个就生效
+#      "time": 1,                                      // 普通模式：调度时间
+#      "unit": "MINUTES",                              // 普通模式：时间单位
+#      "cron": ""                                      // 专业模式：cron 表达式
+#    },
+#    "path": "/home/{yyyy}/{MM}/{dd}/{yyyyMMdd}",      // FTP 采集路径
+#    "filenameRegexes": ["*.jpg, *.doc, *.zip"],       // 文件名匹配
+#    "duplicateFilePolicy": "NONE",                    // 重复文件策略：NONE（不操作）、COVER（覆盖）、RENAME（重命名）
+#    "originFilePolicy": "NONE",                       // 采集后源文件操作：NONE（不操作）、COPY（拷贝）、MOVE（移动）
+#    "backFilePath": "/back"                           // 文件新目录
+#  },
+#  "ftpClientProperties": {                            // FTP 客户端配置，仅实现被动模式
+#    "enabled": true,                                  // 是否启用连接配置
+#    "address": "10.0.41.248",                         // 连接地址，IP 或域名
+#    "port": 21,                                       // 连接端口
+#    "username": "iot",                                // 用户名
+#    "password": "LdCWNeuckUqV",                       // 密码
+#    "encoding": "UTF-8"                               // 控制编码
+#  },
+#  "jobParam": {
+#    "deviceId": 1,                                    // 设备对象ID
+#    "productId": 1,                                   // 产品对象ID
+#    "deviceKey": "qNOPQezEyzWCOKv",                   // 设备 Key
+#    "productKey": "cu13fq5n4xxzpwvd",                 // 产品 Key
+#    "configId": 1                                     // 设备文件配置 ID
+#  }
+#}
+
+POST http://{{host}}:{{port}}/data/gather/web/test
+Content-Type: application/json
+
+{
+  "dataGatherProperties": {
+    "enabled": true,
+    "clientId": -1,
+    "scheduleType": "NORMAL",
+    "frequency": {
+      "time": 10,
+      "unit": "MINUTES"
+    },
+    "path": "/home/2025/05/20/20250520",
+    "filenameRegexes": ["*"],
+    "duplicateFilePolicy": "RENAME",
+    "originFilePolicy": "NONE",
+    "backFilePath": "/back"
+  },
+  "ftpClientProperties": {
+    "enabled": true,
+    "address": "43.139.38.23",
+    "port": 21,
+    "username": "hsx",
+    "password": "123456Hsx.",
+    "encoding": "ISO_8859_1"
+  },
+  "jobParam": {
+    "deviceId": 1,
+    "productId": 1,
+    "deviceKey": "qNOPQezEyzWCOKv",
+    "productKey": "cu13fq5n4xxzpwvd",
+    "configId": 1
+  }
+}
+
+
