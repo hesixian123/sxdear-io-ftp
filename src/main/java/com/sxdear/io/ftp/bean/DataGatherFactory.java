@@ -137,11 +137,23 @@ public class DataGatherFactory implements InitializingBean {
         protected void doSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy, SubmitFunction function) {
             DataGatherInstance dataGatherInstance = DataGatherFactory.getDataGather(properties, jobInfo);
             if (Objects.nonNull(dataGatherInstance)) {
-                boolean isSubmit = dataGatherInstance.submit(jobInfo, policy);
-                if (isSubmit) {
-                    function.submit(dataGatherInstance);
+                try {
+                    boolean isSubmit = dataGatherInstance.submit(jobInfo, policy);
+                    if (isSubmit) {
+                        function.submit(dataGatherInstance);
+                    } else {
+                        submitDeadLetterQueue(jobInfo, policy, dataGatherInstance);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    submitDeadLetterQueue(jobInfo, policy, dataGatherInstance);
                 }
             }
+        }
+
+        private void submitDeadLetterQueue(JobInfo jobInfo, GatherPolicy policy, DataGatherInstance dataGatherInstance) {
+            log.warn("[{}] Queue {} is full. file name = {}", jobInfo.getGatherDevice(), policy, jobInfo.getFile().getName());
+            dataGatherInstance.submitDeadLetterQueue(jobInfo);
         }
 
         protected interface SubmitFunction {

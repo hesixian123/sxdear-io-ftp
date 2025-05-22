@@ -106,7 +106,7 @@ public class ThreadPoolCommonProperties {
         DISCARD_OLDEST_POLICY() {
             @Override
             public RejectedExecutionHandler handler() {
-                return new ThreadPoolExecutor.DiscardOldestPolicy();
+                return new ThreadPoolExecutor.CallerRunsPolicy();
             }
         },
 

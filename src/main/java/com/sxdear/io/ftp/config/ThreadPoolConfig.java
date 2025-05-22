@@ -28,7 +28,7 @@ public class ThreadPoolConfig {
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(1024),
                 new DefaultThreadFactory("major-gather-thread"),
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                new ThreadPoolExecutor.CallerRunsPolicy()
         );
     }
 
@@ -40,7 +40,7 @@ public class ThreadPoolConfig {
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(2048),
                 new DefaultThreadFactory("minor-gather-thread"),
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                new ThreadPoolExecutor.CallerRunsPolicy()
         );
     }
 
@@ -52,7 +52,7 @@ public class ThreadPoolConfig {
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(2048),
                 new DefaultThreadFactory("dead-letter-thread"),
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                new ThreadPoolExecutor.CallerRunsPolicy()
         );
     }
 
@@ -63,7 +63,7 @@ public class ThreadPoolConfig {
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(2048),
                 new DefaultThreadFactory("file-part-thread"),
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                new ThreadPoolExecutor.CallerRunsPolicy()
         );
     }
 
@@ -85,7 +85,7 @@ public class ThreadPoolConfig {
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(2048),
                 new DefaultThreadFactory("minio-dispatcher-thread"),
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                new ThreadPoolExecutor.CallerRunsPolicy()
         );
     }
 

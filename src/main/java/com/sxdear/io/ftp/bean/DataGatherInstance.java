@@ -39,11 +39,15 @@ public class DataGatherInstance implements AutoCloseable {
         this.properties = properties;
     }
 
-    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
+    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) throws InterruptedException {
         return switch (gatherPolicy) {
-            case MINOR -> minorQueue.offer(jobInfo);
-            case MAJOR -> majorQueue.offer(jobInfo);
+            case MINOR -> minorQueue.offer(jobInfo, properties.getCommonProperties().getReadTimeout().getSeconds(), TimeUnit.SECONDS);
+            case MAJOR -> majorQueue.offer(jobInfo, properties.getCommonProperties().getReadTimeout().getSeconds(), TimeUnit.SECONDS);
         };
+    }
+
+    public void submitDeadLetterQueue(JobInfo jobInfo) {
+        addDeadLetterQueue(jobInfo);
     }
 
     public Integer[] monitorQueueSize() {
