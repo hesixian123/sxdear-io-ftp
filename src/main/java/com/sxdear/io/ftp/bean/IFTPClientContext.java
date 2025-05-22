@@ -19,7 +19,6 @@ import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -148,7 +147,7 @@ public class IFTPClientContext {
         client.connect(clientProperties.getAddress(), clientProperties.getPort());
         client.login(clientProperties.getUsername(), clientProperties.getPassword());
 
-        client.setControlEncoding(StandardCharsets.UTF_8.displayName());
+        client.setControlEncoding(clientProperties.getEncoding());
         client.enterLocalPassiveMode();
         client.setFileType(FTP.BINARY_FILE_TYPE);
         client.setRemoteVerificationEnabled(true);

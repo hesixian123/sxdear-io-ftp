@@ -13,7 +13,6 @@ import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
 
 import java.io.*;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,8 +71,8 @@ public class IFTPClient extends FTPClient {
                 String[] dirs = targetDir.split("/");
                 for (String dir : dirs) {
                     if (StringUtils.isNotBlank(dir)) {
-                        if (!this.changeWorkingDirectory(dir)) {
-                            if (this.makeDirectory(dir)) {
+                        if (!this.changeWorkingDirectory(encodePath(dir))) {
+                            if (this.makeDirectory(encodePath(dir))) {
                                 this.changeWorkingDirectory(dir);
                             } else {
                                 log.error("Directory create failed. dir = {}, cause = {}", dir, this.getReplyString());
@@ -294,7 +293,7 @@ public class IFTPClient extends FTPClient {
 
 
     private String encodePath(String filePath) {
-        return new String(filePath.getBytes(StandardCharsets.UTF_8), Charset.forName(properties.getEncoding()));
+        return new String(filePath.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
     }
 
 }
