@@ -3,6 +3,7 @@ package com.sxdear.io.ftp.bean;
 import com.sxdear.io.ftp.config.FtpClientProperties;
 import com.sxdear.io.ftp.config.JobInfo;
 import com.sxdear.io.ftp.config.SyncFileInfoGather;
+import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +21,6 @@ import java.util.stream.Collectors;
 @Slf4j
 public class DataGatherInstance implements AutoCloseable {
 
-    private final String gatherDevice;
     private final IMinioClient minioClient;
     private final FtpClientProperties properties;
 
@@ -35,29 +35,31 @@ public class DataGatherInstance implements AutoCloseable {
     private final ThreadPoolExecutor minorFileGatherThreadPool;
     private final ThreadPoolExecutor deadLetterFileGatherThreadPool;
 
-    public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties, String gatherDevice) {
-        this.gatherDevice = gatherDevice;
+    public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties, ThreadPoolProperties threadPoolProperties, String gatherDevice) {
         this.minioClient = minioClient;
         this.properties = properties;
         this.monitor = new Monitor();
-        this.majorFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
-                Constants.CORE,
+        ThreadPoolProperties.ThreadInfo minor = threadPoolProperties.getMinor();
+        ThreadPoolProperties.ThreadInfo major = threadPoolProperties.getMajor();
+        ThreadPoolProperties.ThreadInfo dead = threadPoolProperties.getDead();
+        this.minorFileGatherThreadPool = new ThreadPoolExecutor(minor.getCore(),
+                minor.getMax(),
                 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(1024),
-                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "major-thread")),
-                new ThreadPoolExecutor.CallerRunsPolicy()
-        );
-        this.minorFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
-                Constants.CORE,
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(2048),
+                new ArrayBlockingQueue<>(minor.getSize()),
                 new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "minor-thread")),
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );
-        this.deadLetterFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
-                Constants.CORE,
+        this.majorFileGatherThreadPool = new ThreadPoolExecutor(major.getCore(),
+                major.getMax(),
                 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(2048),
+                new ArrayBlockingQueue<>(major.getSize()),
+                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "major-thread")),
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+        this.deadLetterFileGatherThreadPool = new ThreadPoolExecutor(dead.getCore(),
+                dead.getMax(),
+                30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(dead.getMax()),
                 new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "dead-thread")),
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );

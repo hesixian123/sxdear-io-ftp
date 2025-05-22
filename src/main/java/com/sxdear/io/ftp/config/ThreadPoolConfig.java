@@ -1,8 +1,6 @@
 package com.sxdear.io.ftp.config;
 
 import com.sxdear.io.ftp.bean.DefaultThreadFactory;
-import com.sxdear.io.ftp.constants.Constants;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -12,13 +10,6 @@ import java.util.concurrent.TimeUnit;
 
 @Configuration
 public class ThreadPoolConfig {
-
-    private IFTPProperties ftpProperties;
-
-    @Autowired
-    public void setFtpProperties(IFTPProperties ftpProperties) {
-        this.ftpProperties = ftpProperties;
-    }
 
     @Bean
     public ThreadPoolExecutor filePartThreadPool() {
@@ -43,11 +34,12 @@ public class ThreadPoolConfig {
     }
 
     @Bean
-    public ThreadPoolExecutor minioDispatcherThreadPool() {
-        return new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
-                Runtime.getRuntime().availableProcessors() << 2,
+    public ThreadPoolExecutor minioDispatcherThreadPool(ThreadPoolProperties threadPoolProperties) {
+        ThreadPoolProperties.ThreadInfo dispatcher = threadPoolProperties.getDispatcher();
+        return new ThreadPoolExecutor(dispatcher.getCore(),
+                dispatcher.getMax(),
                 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(2048),
+                new ArrayBlockingQueue<>(dispatcher.getSize()),
                 new DefaultThreadFactory("minio-dispatcher-thread"),
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );

@@ -174,15 +174,19 @@ public class IMinioClient extends MinioAsyncClient {
                 Boolean isCompleteBefore = this.validateCompleteMultipartUploadBefore(args, uploadId, number - 1);
                 if (Boolean.TRUE.equals(isCompleteBefore)) {
                     ObjectWriteResponse response = this.completeMultipartUpload(args, uploadId, parts.toArray(new Part[0]));
-                    Boolean isCompleteAfter = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
-                    if (Boolean.TRUE.equals(isCompleteAfter)) {
-                        GetPresignedObjectUrlArgs urlArgs = GetPresignedObjectUrlArgs.builder()
-                                .method(Method.GET)
-                                .bucket(properties.getBucketName())
-                                .object(path)
-                                .expiry(Math.toIntExact(properties.getPreSignatureUrlExpireDays().toDays()), TimeUnit.DAYS)
-                                .build();
-                        return this.getFileUrl(urlArgs);
+                    if (Objects.nonNull(response)) {
+                        Boolean isCompleteAfter = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+                        if (Boolean.TRUE.equals(isCompleteAfter)) {
+                            GetPresignedObjectUrlArgs urlArgs = GetPresignedObjectUrlArgs.builder()
+                                    .method(Method.GET)
+                                    .bucket(properties.getBucketName())
+                                    .object(path)
+                                    .expiry(Math.toIntExact(properties.getPreSignatureUrlExpireDays().toDays()), TimeUnit.DAYS)
+                                    .build();
+                            return this.getFileUrl(urlArgs);
+                        }
+                    } else {
+                        return StringUtils.EMPTY;
                     }
                 }
             }

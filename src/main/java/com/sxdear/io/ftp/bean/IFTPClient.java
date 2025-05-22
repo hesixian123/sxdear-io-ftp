@@ -11,6 +11,7 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -114,46 +115,34 @@ public class IFTPClient extends FTPClient {
         );
     }
 
-    private FTPFile getFile(String downloadPath) {
-        List<FTPFile> files = this.getSpecifiedDirectoryFiles(downloadPath);
-        String filename = Path.of(downloadPath).getFileName().toString();
-        return files.stream().filter(file -> StringUtils.equals(file.getName(), filename)).findAny().orElse(null);
-    }
-
-    public CompletableFuture<Boolean> downloadPartFile(String downloadPath, BufferedOutputStream outputStream) {
+    public CompletableFuture<Boolean> downloadPartFile(FTPFile file, String downloadPath, BufferedOutputStream outputStream) {
         try {
-            FTPFile file = this.getFile(downloadPath);
-            if (Objects.nonNull(file)) {
-                if (file.getSize() > 0) {
-                    return CompletableFuture.supplyAsync(
-                            () -> {
-                                try {
-                                    log.debug("Downloading part file {}, length = {} ({}mb)", file.getName(), file.getSize(), FileUtils.bytesToMB(file.getSize()));
-                                    int chunkCount = Math.min(filePartThreadPool.getCorePoolSize(), properties.getCommonProperties().getPart().getBaseChunkCount());
-                                    Map<Long, Long> points = new ConcurrentHashMap<>();
-                                    long chunkSize = calculateChunkSize(file.getSize(), chunkCount);
+            if (file.getSize() > 0) {
+                return CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                log.debug("Downloading part file {}, length = {} ({}mb)", file.getName(), file.getSize(), FileUtils.bytesToMB(file.getSize()));
+                                int chunkCount = Math.min(filePartThreadPool.getCorePoolSize(), properties.getCommonProperties().getPart().getBaseChunkCount());
+                                Map<Long, Long> points = new ConcurrentHashMap<>();
+                                long chunkSize = calculateChunkSize(file.getSize(), chunkCount);
 
-                                    for (int i = 0; i < chunkCount; i++) {
-                                        final long startPoint = i * chunkSize;
-                                        final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1 : (i + 1) * chunkSize - 1;
-                                        points.put(startPoint, endPoint); // 写入缓存作为断点续传
-                                    }
-                                    return downloadChunk(downloadPath, outputStream, file, points, 0);
-                                } catch (InterruptedException e) {
-                                    Thread.currentThread().interrupt(); // 恢复中断标志
-                                    throw new IFTPException("Download chunk interrupted.", e);
-                                } catch (Exception e) {
-                                    throw new IFTPException("Download chunk exception.", e);
+                                for (int i = 0; i < chunkCount; i++) {
+                                    final long startPoint = i * chunkSize;
+                                    final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1 : (i + 1) * chunkSize - 1;
+                                    points.put(startPoint, endPoint); // 写入缓存作为断点续传
                                 }
+                                return downloadChunk(downloadPath, outputStream, file, points, 0);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt(); // 恢复中断标志
+                                throw new IFTPException("Download chunk interrupted.", e);
+                            } catch (Exception e) {
+                                throw new IFTPException("Download chunk exception.", e);
+                            }
 
-                            }, completableFutureThreadPool
-                    );
-                } else {
-                    return this.downloadFile(downloadPath, outputStream);
-                }
+                        }, completableFutureThreadPool
+                );
             } else {
-                log.warn("File is null. path = {}", downloadPath);
-                return CompletableFuture.completedFuture(Boolean.TRUE);
+                return this.downloadFile(downloadPath, outputStream);
             }
         } catch (Exception e) {
             throw new IFTPException(e);
@@ -202,22 +191,24 @@ public class IFTPClient extends FTPClient {
     private void doDownloadChunk(String downloadPath, BufferedOutputStream outputStream, long startPoint, long endPoint) {
         IFTPClientContext.ftpClientPoolFunction(properties,
                 client -> {
-                    try (InputStream inputStream = client.retrieveFileStream(encodePath(downloadPath))) {
-                        if (Objects.nonNull(inputStream)) {
-                            log.debug("Download chunk. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
-                            byte[] buffer = new byte[properties.getCommonProperties().getBufferSize().intValue()];
-                            int bytesRead;
-                            long remaining = endPoint - startPoint + 1;
-                            while (remaining > 0 && (bytesRead = inputStream.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
-                                synchronized (globalLock) {
-                                    outputStream.write(buffer, 0, bytesRead);
-                                }
-                                remaining -= bytesRead;
+                    InputStream inputStream = client.retrieveFileStream(encodePath(downloadPath));
+                    if (Objects.nonNull(inputStream)) {
+                        log.debug("Download chunk. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
+                        byte[] buffer = new byte[properties.getCommonProperties().getBufferSize().intValue()];
+                        int bytesRead;
+                        long remaining = endPoint - startPoint + 1;
+                        while (remaining > 0 && (bytesRead = inputStream.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
+                            synchronized (globalLock) {
+                                outputStream.write(buffer, 0, bytesRead);
                             }
-                            log.debug("Download chunk finish. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
-                        } else {
-                            log.warn("File inputStream is null. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
+                            remaining -= bytesRead;
                         }
+                        outputStream.flush();
+                        inputStream.close();
+                        client.completePendingCommand();
+                        log.debug("Download chunk finish. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
+                    } else {
+                        log.warn("File inputStream is null. download path = {}, start point = {}, end point = {}", downloadPath, startPoint, endPoint);
                     }
                 }
         );

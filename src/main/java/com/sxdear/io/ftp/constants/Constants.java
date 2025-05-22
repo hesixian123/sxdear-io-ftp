@@ -26,6 +26,8 @@ public class Constants {
 
     public static final Integer CORE = Runtime.getRuntime().availableProcessors();
 
+    public static final Integer DEFAULT_THREAD_POOL_SIZE = 1024;
+
     public static final Integer SINGLE_THREADED = 1;
 
     public static final String FILE_COLLECT_JOB_HANDLER = "FILE_COLLECT_JOB_HANDLER";
@@ -86,9 +88,9 @@ public class Constants {
 
     public static final String DEFAULT_MINIO_BASE_CHUNK_SIZE = "5MB";
 
-    public static final Integer DEFAULT_MINIO_MAX_REQUESTS = CORE * 2;
+    public static final Integer DEFAULT_MINIO_MAX_REQUESTS = CORE / 2;
 
-    public static final Integer DEFAULT_MINIO_MAX_REQUESTS_PER_HOST = CORE;
+    public static final Integer DEFAULT_MINIO_MAX_REQUESTS_PER_HOST = CORE / 4;
 
     public static final String DEFAULT_MINIO_PRE_SIGNATURE_URL_EXPIRE_DAYS = "P7D";
 
@@ -101,6 +103,33 @@ public class Constants {
     public static final String DEFAULT_OBJECT_POOL_MAX_WAIT = "PT15S";
 
     public static final Path LOCAL_TEMP_PATH;
+
+    public static class ThreadConstants {
+
+        public static final Integer DEFAULT_MINOR_CORE = 2;
+
+        public static final Integer DEFAULT_MINOR_MAX = 2;
+
+        public static final Integer DEFAULT_MINOR_SIZE = DEFAULT_THREAD_POOL_SIZE * 2;
+
+        public static final Integer DEFAULT_MAJOR_CORE = 1;
+
+        public static final Integer DEFAULT_MAJOR_MAX = 1;
+
+        public static final Integer DEFAULT_MAJOR_SIZE = DEFAULT_THREAD_POOL_SIZE;
+
+        public static final Integer DEFAULT_DEAD_CORE = 2;
+
+        public static final Integer DEFAULT_DEAD_MAX = 2;
+
+        public static final Integer DEFAULT_DEAD_SIZE = DEFAULT_THREAD_POOL_SIZE * 2;
+
+        public static final Integer DEFAULT_DISPATCHER_CORE = CORE / 4;
+
+        public static final Integer DEFAULT_DISPATCHER_MAX = CORE / 2;
+
+        public static final Integer DEFAULT_DISPATCHER_SIZE = DEFAULT_THREAD_POOL_SIZE;
+    }
 
     static {
         try {

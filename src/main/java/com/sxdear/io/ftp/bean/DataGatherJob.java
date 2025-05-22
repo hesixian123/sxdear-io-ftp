@@ -68,7 +68,7 @@ public class DataGatherJob {
             ){
                 try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)) {
                     log.debug("[{}] -> Downloading ftp major file. file name = {}", gatherDevice, file.getName());
-                    CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadPartFile(ftpPath, bufferedOutputStream);
+                    CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadPartFile(file, ftpPath, bufferedOutputStream);
                     log.info("[{}] -> Download ftp major file {}. file name = {}", gatherDevice, Boolean.TRUE.equals(downloadResultFuture.get()) ? "succeeded" : "failed", file.getName());
                 }
                 try (BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream)){

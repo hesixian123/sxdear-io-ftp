@@ -2,7 +2,10 @@ package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.config.FtpClientProperties;
 import com.sxdear.io.ftp.config.JobInfo;
+import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
+import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,14 +20,22 @@ import java.util.stream.Collectors;
 @Component
 public class DataGatherFactory {
 
-
+    private static ThreadPoolProperties threadPoolProperties;
     private static final Map<String, Map<String, DataGatherInstance>> dataGatherMap = new ConcurrentHashMap<>();
+
+    @Autowired
+    public DataGatherFactory(ThreadPoolProperties threadPoolProperties) {
+        synchronized (DataGatherFactory.class) {
+            DataGatherFactory.threadPoolProperties = threadPoolProperties;
+        }
+    }
+
 
     protected static DataGatherInstance getDataGather(FtpClientProperties properties, JobInfo jobInfo) {
         Map<String, DataGatherInstance> specifiedAddressDataGather = dataGatherMap.computeIfAbsent(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), k -> new ConcurrentHashMap<>());
         return specifiedAddressDataGather.computeIfAbsent(jobInfo.getGatherDevice(),
                 k -> IMinioClientContext.minioClientPoolStream(
-                        minioClient -> new DataGatherInstance(minioClient, properties, jobInfo.getGatherDevice())
+                        minioClient -> new DataGatherInstance(minioClient, properties, threadPoolProperties, jobInfo.getGatherDevice())
                 )
         );
     }
