@@ -62,29 +62,34 @@ public class DataGatherFactory implements InitializingBean {
         log.warn("Data gather instance closed. gatherNode:{}, flow id:{}", gatherNode, gatherDevice);
     }
 
-    public static Map<String, Map<String, List<String>>> monitorDeadFiles() {
-        return dataGatherMap.entrySet().stream()
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey, 
-                        outerEntry -> outerEntry.getValue().entrySet().stream()
-                                .collect(Collectors.toMap(
-                                        Map.Entry::getKey, 
-                                        innerEntry -> innerEntry.getValue().monitorDeadFiles() 
-                                ))
-                ));
-    }
-    
-    public static Map<String, Map<String, Integer[]>> monitorQueueSize() {
+    public static Map<String, Map<String, List<List<String>>>> queueFiles() {
         return dataGatherMap.entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
                         outerEntry -> outerEntry.getValue().entrySet().stream()
                                 .collect(Collectors.toMap(
                                         Map.Entry::getKey,
-                                        innerEntry -> innerEntry.getValue().monitorQueueSize()
+                                        innerEntry -> List.of(
+                                                innerEntry.getValue().monitor().minorFiles(),
+                                                innerEntry.getValue().monitor().majorFiles(),
+                                                innerEntry.getValue().monitor().deadFiles()
+                                        )
                                 ))
                 ));
     }
+
+    public static Map<String, Map<String, Integer[]>> queueSize() {
+        return dataGatherMap.entrySet().stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        outerEntry -> outerEntry.getValue().entrySet().stream()
+                                .collect(Collectors.toMap(
+                                        Map.Entry::getKey,
+                                        innerEntry -> innerEntry.getValue().monitor().queueSize()
+                                ))
+                ));
+    }
+
 
     @Override
     public void afterPropertiesSet() {

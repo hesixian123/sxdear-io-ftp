@@ -10,13 +10,14 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 @Slf4j
 public class DataGatherInstance implements AutoCloseable {
@@ -25,18 +26,16 @@ public class DataGatherInstance implements AutoCloseable {
     private final FtpClientProperties properties;
 
     private final Map<String, Integer> deadJobRetryTable = new ConcurrentHashMap<>();
-    private final List<String> monitorDeadFiles = new CopyOnWriteArrayList<>();
 
-    private final ArrayBlockingQueue<JobInfo> deadLetterQueue;
-    private final ArrayBlockingQueue<JobInfo> minorQueue;
-    private final ArrayBlockingQueue<JobInfo> majorQueue;
+    private static final ArrayBlockingQueue<JobInfo> deadLetterQueue = new ArrayBlockingQueue<>(1024);
+    private static final ArrayBlockingQueue<JobInfo> minorQueue = new ArrayBlockingQueue<>(4096);
+    private static final ArrayBlockingQueue<JobInfo> majorQueue = new ArrayBlockingQueue<>(2048);
+    private final Monitor monitor;
 
     public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties) {
-        this.deadLetterQueue = new ArrayBlockingQueue<>(128);
-        this.minorQueue = new ArrayBlockingQueue<>(1024);
-        this.majorQueue = new ArrayBlockingQueue<>(1024);
         this.minioClient = minioClient;
         this.properties = properties;
+        this.monitor = new Monitor();
     }
 
     public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) throws InterruptedException {
@@ -50,18 +49,42 @@ public class DataGatherInstance implements AutoCloseable {
         addDeadLetterQueue(jobInfo);
     }
 
-    public Integer[] monitorQueueSize() {
-        return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
+    public Monitor monitor() {
+        return monitor;
     }
 
-    public List<String> monitorDeadFiles() {
-        return monitorDeadFiles;
+
+
+    public static class Monitor {
+
+        public Integer[] queueSize() {
+            return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
+        }
+
+        public List<String> deadFiles() {
+            return queueFiles(deadLetterQueue);
+        }
+
+        public List<String> minorFiles() {
+            return queueFiles(minorQueue);
+        }
+
+        public List<String> majorFiles() {
+            return queueFiles(majorQueue);
+        }
+
+        private static List<String> queueFiles(ArrayBlockingQueue<JobInfo> queue) {
+            return Arrays.stream(queue.toArray())
+                    .filter(Objects::nonNull)
+                    .map(o -> (JobInfo) o)
+                    .map(jobInfo -> jobInfo.getFile().getName())
+                    .collect(Collectors.toList());
+        }
     }
 
     @Override
     public void close() {
         deadJobRetryTable.clear();
-        monitorDeadFiles.clear();
         deadLetterQueue.clear();
         minorQueue.clear();
         majorQueue.clear();
@@ -112,16 +135,9 @@ public class DataGatherInstance implements AutoCloseable {
                 }
         );
     }
-
     private void doMajorFileGather(JobInfo jobInfo) {
         try {
-            IFTPClientContext.ftpClientPoolFunction(properties,
-                    ftpClient -> {
-                        DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, jobInfo.getFile(), jobInfo.getGatherDevice());
-                        SyncFileInfoGather syncFileInfoGather = dataGatherJob.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
-                        decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
-                    }
-            );
+            fileGather(jobInfo, (info, job) -> job.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
         } catch (Exception e) {
             log.warn("Major file to dead letter queue. filename = {}", jobInfo.getFile().getName(), e);
             addDeadLetterQueue(jobInfo);
@@ -129,21 +145,33 @@ public class DataGatherInstance implements AutoCloseable {
         }
     }
 
+    @FunctionalInterface
+    private interface JobFunction {
+
+        SyncFileInfoGather accept(JobInfo jobInfo, DataGatherJob dataGatherJob);
+    }
+
+    private void fileGather(JobInfo jobInfo, JobFunction function) {
+        IFTPClientContext.ftpClientPoolFunction(properties,
+                ftpClient -> {
+                    DataGatherMonitor.MonitorGatheringFiles.addMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
+                    DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, jobInfo.getFile(), jobInfo.getGatherDevice());
+                    SyncFileInfoGather syncFileInfoGather = function.accept(jobInfo, dataGatherJob);
+                    decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
+                }
+        );
+    }
+
     private void doMinorFileGather(JobInfo jobInfo) {
         try {
-            IFTPClientContext.ftpClientPoolFunction(properties,
-                    ftpClient -> {
-                        DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, jobInfo.getFile(), jobInfo.getGatherDevice());
-                        SyncFileInfoGather syncFileInfoGather = dataGatherJob.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
-                        decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
-                    }
-            );
+            fileGather(jobInfo, (info, job) -> job.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
         } catch (Exception e) {
+            log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName(), e);
             addDeadLetterQueue(jobInfo);
         }
     }
 
-    private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather, IFTPClient iftpClient) throws IOException {
+    private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather, IFTPClient ftpClient) throws IOException {
         if (Objects.nonNull(syncFileInfoGather)) {
             if (StringUtils.isBlank(syncFileInfoGather.getMinioUrl())) {
                 addDeadLetterQueue(jobInfo);
@@ -151,8 +179,7 @@ public class DataGatherInstance implements AutoCloseable {
                     Files.deleteIfExists(syncFileInfoGather.getTempPath());
                 }
             } else {
-                monitorDeadFiles.remove(jobInfo.getFile().getName());
-                jobInfo.getFuture().complete(syncFileInfoGather.ftpClient(iftpClient));
+                jobInfo.getFuture().complete(syncFileInfoGather.ftpClient(ftpClient));
             }
         }
     }
@@ -163,11 +190,9 @@ public class DataGatherInstance implements AutoCloseable {
             if (retryCount < properties.getCommonProperties().getDeadRetry()) {
                 deadLetterQueue.put(jobInfo);
                 log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName());
-                monitorDeadFiles.add(jobInfo.getFile().getName());
-                DataGatherMonitor.MonitorRunningFile.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
+                DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
             } else {
                 deadJobRetryTable.remove(jobInfo.toString());
-                monitorDeadFiles.remove(jobInfo.getFile().getName());
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

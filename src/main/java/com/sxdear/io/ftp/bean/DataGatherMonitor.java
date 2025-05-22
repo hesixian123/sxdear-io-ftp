@@ -84,17 +84,17 @@ public class DataGatherMonitor {
     @AllArgsConstructor
     public static class GatherMonitorInfo {
 
-        private Map<String, Map<Object, Long>> ftpClientMonitor;
+        private Map<String, Map<Object, Long>> ftpClients;
 
-        Map<PooledObjectState, Long> minioClientMonitor;
+        Map<PooledObjectState, Long> minioClients;
 
-        private List<ThreadPoolInfo> threadPoolMonitor;
+        private List<ThreadPoolInfo> threadPools;
 
-        private Map<String, Map<String, List<String>>> deadJobQueueSize;
+        private Map<String, Map<String, List<List<String>>>> queueFiles;
 
-        private Map<String, Map<String, List<String>>> monitorRunningFiles;
+        private Map<String, Map<String, List<String>>> gatherFiles;
 
-        private Map<String, Map<String, Integer[]>> monitorQueueSize;
+        private Map<String, Map<String, Integer[]>> queueSize;
     }
 
     private static String getPoolName(ThreadPoolExecutor executor) {
@@ -116,16 +116,16 @@ public class DataGatherMonitor {
                 ftpClientMonitor(),
                 minioClientMonitor(),
                 threadPoolMonitor(),
-                MonitorDateGatherInstance.getMonitorDeadFiles(),
-                MonitorRunningFile.getMonitorRunningFiles(),
+                MonitorDateGatherInstance.getMonitorQueueFiles(),
+                MonitorGatheringFiles.getMonitorRunningFiles(),
                 MonitorDateGatherInstance.getMonitorQueueSize()
         );
     }
 
 
-    public static class MonitorRunningFile {
+    public static class MonitorGatheringFiles {
 
-        private MonitorRunningFile() {}
+        private MonitorGatheringFiles() {}
 
         @Getter
         private static final Map<String, Map<String, List<String>>> monitorRunningFiles = new ConcurrentHashMap<>();
@@ -165,14 +165,13 @@ public class DataGatherMonitor {
             DataGatherFactory.removeByGatherDevice(gatherNode, gatherDevice);
         }
 
-        public static Map<String, Map<String, List<String>>> getMonitorDeadFiles() {
-            return DataGatherFactory.monitorDeadFiles();
+        public static Map<String, Map<String, List<List<String>>>> getMonitorQueueFiles() {
+            return DataGatherFactory.queueFiles();
         }
 
         public static Map<String, Map<String, Integer[]>> getMonitorQueueSize() {
-            return DataGatherFactory.monitorQueueSize();
+            return DataGatherFactory.queueSize();
         }
 
     }
-
 }
