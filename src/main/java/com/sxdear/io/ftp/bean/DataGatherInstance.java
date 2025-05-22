@@ -115,7 +115,7 @@ public class DataGatherInstance implements AutoCloseable {
                     ftpClient -> {
                         DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, jobInfo.getFile(), jobInfo.getGatherDevice());
                         SyncFileInfoGather syncFileInfoGather = dataGatherJob.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
-                        decideGatherResult(jobInfo, syncFileInfoGather);
+                        decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
                     }
             );
         } catch (Exception e) {
@@ -131,7 +131,7 @@ public class DataGatherInstance implements AutoCloseable {
                     ftpClient -> {
                         DataGatherJob dataGatherJob = new DataGatherJob(ftpClient, minioClient, jobInfo.getFile(), jobInfo.getGatherDevice());
                         SyncFileInfoGather syncFileInfoGather = dataGatherJob.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath());
-                        decideGatherResult(jobInfo, syncFileInfoGather);
+                        decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
                     }
             );
         } catch (Exception e) {
@@ -139,7 +139,7 @@ public class DataGatherInstance implements AutoCloseable {
         }
     }
 
-    private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather) throws IOException {
+    private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather, IFTPClient iftpClient) throws IOException {
         if (Objects.nonNull(syncFileInfoGather)) {
             if (StringUtils.isBlank(syncFileInfoGather.getMinioUrl())) {
                 addDeadLetterQueue(jobInfo);
@@ -148,7 +148,7 @@ public class DataGatherInstance implements AutoCloseable {
                 }
             } else {
                 monitorDeadFiles.remove(jobInfo.getFile().getName());
-                jobInfo.getFuture().complete(syncFileInfoGather);
+                jobInfo.getFuture().complete(syncFileInfoGather.ftpClient(iftpClient));
             }
         }
     }

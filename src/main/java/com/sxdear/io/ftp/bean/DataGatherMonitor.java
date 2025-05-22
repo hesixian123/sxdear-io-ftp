@@ -1,7 +1,6 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.exceptions.IFTPException;
-import io.netty.util.concurrent.DefaultThreadFactory;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.apache.commons.pool2.PooledObjectState;

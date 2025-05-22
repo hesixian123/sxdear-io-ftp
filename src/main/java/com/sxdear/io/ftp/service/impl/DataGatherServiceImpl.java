@@ -142,36 +142,8 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
         jobInfo.getFuture().thenAccept(
                 syncFileInfo -> {
                     log.debug("[{}] -> Origin file process. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
-                    IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
-                            subClient -> {
-                                Path backPath = Path.of(path, dataGatherProperties.getBackFilePath(), file.getName());
-                                String targetPath = FileUtils.pathToLinux(backPath);
-                                String parentPath = FileUtils.pathToLinux(backPath.getParent());
-                                subClient.changeAbsolutePath(parentPath);
-                                switch (dataGatherProperties.getOriginFilePolicy()) {
-                                    case COPY -> {
-                                        if (Objects.nonNull(syncFileInfo.getTempPath())) {
-                                            subClient.copyFile(syncFileInfo.getTempPath(), targetPath);
-                                        } else {
-                                            subClient.copyFile(downloadPath, targetPath);
-                                        }
-                                    }
-                                    case MOVE -> subClient.moveFile(downloadPath, targetPath);
-                                    case NONE -> {
-                                        // nothing
-                                    }
-                                }
-                                log.info("[{}] -> Origin file process finished. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
-                            }
-                    );
-                    if (Objects.nonNull(syncFileInfo.getTempPath())) {
-                        try {
-                            Files.delete(syncFileInfo.getTempPath());
-                            log.debug("[{}] -> Remove temp file. file name = {}", gatherDevice, syncFileInfo.getTempPath());
-                        } catch (IOException e) {
-                            log.warn("[{}] -> Temp  file does not exist or is occupied. file name = {}", gatherDevice, path);
-                        }
-                    }
+                    originFileProcess(dataGatherProperties, downloadPath, file, gatherDevice, path, syncFileInfo);
+                    clearTempFile(gatherDevice, path, syncFileInfo);
                     log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
                     DataGatherMonitor.MonitorRunningFile.removeMonitorFile(gatherNode, gatherDevice, file.getName());
                 }
@@ -179,6 +151,37 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
     }
 
 
+    private static void clearTempFile(String gatherDevice, String path, SyncFileInfoGather syncFileInfo) {
+        if (Objects.nonNull(syncFileInfo.getTempPath())) {
+            try {
+                Files.delete(syncFileInfo.getTempPath());
+                log.debug("[{}] -> Remove temp file. file name = {}", gatherDevice, syncFileInfo.getTempPath());
+            } catch (IOException e) {
+                log.warn("[{}] -> Temp  file does not exist or is occupied. file name = {}", gatherDevice, path);
+            }
+        }
+    }
+
+    private static void originFileProcess(DataGatherProperties dataGatherProperties, String downloadPath, FTPFile file, String gatherDevice, String path, SyncFileInfoGather syncFileInfo) {
+        Path backPath = Path.of(path, dataGatherProperties.getBackFilePath(), file.getName());
+        String targetPath = FileUtils.pathToLinux(backPath);
+        String parentPath = FileUtils.pathToLinux(backPath.getParent());
+        syncFileInfo.getFtpClient().changeAbsolutePath(parentPath);
+        switch (dataGatherProperties.getOriginFilePolicy()) {
+            case COPY -> {
+                if (Objects.nonNull(syncFileInfo.getTempPath())) {
+                    syncFileInfo.getFtpClient().copyFile(syncFileInfo.getTempPath(), targetPath);
+                } else {
+                    syncFileInfo.getFtpClient().copyFile(downloadPath, targetPath);
+                }
+            }
+            case MOVE -> syncFileInfo.getFtpClient().moveFile(downloadPath, targetPath);
+            case NONE -> {
+                // nothing
+            }
+        }
+        log.info("[{}] -> Origin file process finished. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
+    }
 
     private static List<FTPFile> filterFileInterceptor(IFTPClient ftpClient, String path, DataGatherProperties dataGatherProperties, Set<String> cacheFilenames) {
         return ftpClient.filterSpecifiedFile(

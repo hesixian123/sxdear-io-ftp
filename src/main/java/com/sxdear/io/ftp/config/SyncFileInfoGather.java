@@ -1,5 +1,6 @@
 package com.sxdear.io.ftp.config;
 
+import com.sxdear.io.ftp.bean.IFTPClient;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -17,6 +18,8 @@ public class SyncFileInfoGather {
 
     private String contentType;
 
+    private IFTPClient ftpClient;
+
     public SyncFileInfoGather tempPath(Path tempPath) {
         this.tempPath = tempPath;
         return this;
@@ -31,4 +34,10 @@ public class SyncFileInfoGather {
         this.contentType = contentType;
         return this;
     }
+
+    public SyncFileInfoGather ftpClient(IFTPClient ftpClient) {
+        this.ftpClient = ftpClient;
+        return this;
+    }
+
 }
