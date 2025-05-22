@@ -21,42 +21,6 @@ public class ThreadPoolConfig {
     }
 
     @Bean
-    public ThreadPoolExecutor majorFileGatherThreadPool() {
-        int core = Math.max(2, Math.min(Constants.CORE * 2, ftpProperties.getThreadMaxCount() / 2));
-        return new ThreadPoolExecutor(core,
-                core,
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(1024),
-                new DefaultThreadFactory("major-gather-thread"),
-                new ThreadPoolExecutor.CallerRunsPolicy()
-        );
-    }
-
-    @Bean
-    public ThreadPoolExecutor minorFileGatherThreadPool() {
-        int core = Math.max(4, Math.min(Constants.CORE * 2, ftpProperties.getThreadMaxCount()));
-        return new ThreadPoolExecutor(core,
-                core,
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(2048),
-                new DefaultThreadFactory("minor-gather-thread"),
-                new ThreadPoolExecutor.CallerRunsPolicy()
-        );
-    }
-
-    @Bean
-    public ThreadPoolExecutor deadLetterFileGatherThreadPool() {
-        int core = Math.max(2, Math.min(Constants.CORE / 2, ftpProperties.getThreadMaxCount()));
-        return new ThreadPoolExecutor(core,
-                core,
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(2048),
-                new DefaultThreadFactory("dead-letter-thread"),
-                new ThreadPoolExecutor.CallerRunsPolicy()
-        );
-    }
-
-    @Bean
     public ThreadPoolExecutor filePartThreadPool() {
         return new ThreadPoolExecutor(Runtime.getRuntime().availableProcessors(),
                 Runtime.getRuntime().availableProcessors() << 2,

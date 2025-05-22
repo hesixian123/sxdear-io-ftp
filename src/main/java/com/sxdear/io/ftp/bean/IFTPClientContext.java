@@ -50,17 +50,17 @@ public class IFTPClientContext {
             IFTPClientContext.bufferSize = ftpProperties.getBufferSize().intValue();
 
             defaultPoolConfig = new GenericObjectPoolConfig<>();
-            defaultPoolConfig.setMaxIdle(objectPoolProperties.getMaxIdle());
-            defaultPoolConfig.setMinIdle(objectPoolProperties.getMinIdle());
-            defaultPoolConfig.setMaxTotal(objectPoolProperties.getMaxTotal());
-            defaultPoolConfig.setTestOnBorrow(true);
-            defaultPoolConfig.setTestOnReturn(true);
-            defaultPoolConfig.setTestWhileIdle(true);
-            defaultPoolConfig.setTimeBetweenEvictionRuns(Duration.ofSeconds(30));
-            defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));
-            defaultPoolConfig.setSoftMinEvictableIdleTime(Duration.ofSeconds(30));
-            defaultPoolConfig.setMaxWait(objectPoolProperties.getMaxWait());
-            defaultPoolConfig.setBlockWhenExhausted(true);
+            defaultPoolConfig.setMaxIdle(objectPoolProperties.getMaxIdle());        // 最大对象数量（包括活跃和空闲对象）
+            defaultPoolConfig.setMinIdle(objectPoolProperties.getMinIdle());        // 空闲对象的最大数量，超出部分会被销毁
+            defaultPoolConfig.setMaxTotal(objectPoolProperties.getMaxTotal());      // 空闲对象的最小数量，默认值0
+            defaultPoolConfig.setTestOnBorrow(false);                               // 借出对象时是否验证其有效性
+            defaultPoolConfig.setTestOnReturn(false);                               // 归还对象时是否验证其有效性
+            defaultPoolConfig.setTestWhileIdle(true);                               // 空闲时是否定期验证对象有效性
+            defaultPoolConfig.setTimeBetweenEvictionRuns(Duration.ofSeconds(30));   // 空闲对象清理任务的执行间隔
+            defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));     // 对象空闲超过该时间会被强制销毁
+            defaultPoolConfig.setSoftMinEvictableIdleTime(Duration.ofSeconds(30));  // 对象空闲超过该时间会被销毁，空闲对象数超过 minIdle 时生效
+            defaultPoolConfig.setMaxWait(objectPoolProperties.getMaxWait());        // 获取对象的最大等待时间
+            defaultPoolConfig.setBlockWhenExhausted(true);                          // 当池耗尽时是否阻塞请求
 
             Runtime.getRuntime().addShutdownHook(
                     new Thread(
@@ -133,7 +133,6 @@ public class IFTPClientContext {
     }
 
     public static void ftpClientConfig(FTPClient client, FtpClientProperties clientProperties) throws IOException {
-//        client.setAutodetectUTF8(true);
         client.setDefaultTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));    // 设置控制通道和数据通道的默认超时阈值（毫秒）
         client.setConnectTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));    // 指定建立TCP连接时的超时时间
         client.setDataTimeout(ftpProperties.getReadTimeout());                                      // 数据通道传输时的每次I/O阻塞超时

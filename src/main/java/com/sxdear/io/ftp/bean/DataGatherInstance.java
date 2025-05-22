@@ -14,51 +14,79 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 @Slf4j
 public class DataGatherInstance implements AutoCloseable {
 
+    private final String gatherDevice;
     private final IMinioClient minioClient;
     private final FtpClientProperties properties;
 
     private final Map<String, Integer> deadJobRetryTable = new ConcurrentHashMap<>();
 
-    private final ArrayBlockingQueue<JobInfo> deadLetterQueue = new ArrayBlockingQueue<>(1024);
-    private final ArrayBlockingQueue<JobInfo> minorQueue = new ArrayBlockingQueue<>(4096);
-    private final ArrayBlockingQueue<JobInfo> majorQueue = new ArrayBlockingQueue<>(2048);
+    private final ConcurrentLinkedQueue<JobInfo> deadLetterQueue = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<JobInfo> minorQueue = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<JobInfo> majorQueue = new ConcurrentLinkedQueue<>();
     private final Monitor monitor;
 
-    public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties) {
+    private final ThreadPoolExecutor majorFileGatherThreadPool;
+    private final ThreadPoolExecutor minorFileGatherThreadPool;
+    private final ThreadPoolExecutor deadLetterFileGatherThreadPool;
+
+    public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties, String gatherDevice) {
+        this.gatherDevice = gatherDevice;
         this.minioClient = minioClient;
         this.properties = properties;
         this.monitor = new Monitor();
+        this.majorFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
+                Constants.CORE,
+                30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(1024),
+                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "major-thread")),
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+        this.minorFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
+                Constants.CORE,
+                30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(2048),
+                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "minor-thread")),
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+        this.deadLetterFileGatherThreadPool = new ThreadPoolExecutor(Constants.SINGLE_THREADED,
+                Constants.CORE,
+                30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(2048),
+                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "dead-thread")),
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+
+
     }
 
-    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) throws InterruptedException {
+    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
         return switch (gatherPolicy) {
-            case MINOR -> minorQueue.offer(jobInfo, properties.getCommonProperties().getReadTimeout().getSeconds(), TimeUnit.SECONDS);
-            case MAJOR -> majorQueue.offer(jobInfo, properties.getCommonProperties().getReadTimeout().getSeconds(), TimeUnit.SECONDS);
+            case MINOR -> minorQueue.offer(jobInfo);
+            case MAJOR -> majorQueue.offer(jobInfo);
         };
-    }
-
-    public void submitDeadLetterQueue(JobInfo jobInfo) {
-        addDeadLetterQueue(jobInfo);
     }
 
     public Monitor monitor() {
         return monitor;
     }
 
-
-
     public class Monitor {
 
         public Integer[] queueSize() {
             return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
+        }
+
+        public Integer[] poolSize() {
+            return new Integer[]{
+                    minorFileGatherThreadPool.getQueue().size(),
+                    majorFileGatherThreadPool.getQueue().size(),
+                    deadLetterFileGatherThreadPool.getQueue().size()};
         }
 
         public List<String> deadFiles() {
@@ -73,7 +101,7 @@ public class DataGatherInstance implements AutoCloseable {
             return queueFiles(majorQueue);
         }
 
-        private static List<String> queueFiles(ArrayBlockingQueue<JobInfo> queue) {
+        private static List<String> queueFiles(ConcurrentLinkedQueue<JobInfo> queue) {
             return Arrays.stream(queue.toArray())
                     .filter(Objects::nonNull)
                     .map(o -> (JobInfo) o)
@@ -88,6 +116,9 @@ public class DataGatherInstance implements AutoCloseable {
         deadLetterQueue.clear();
         minorQueue.clear();
         majorQueue.clear();
+        majorFileGatherThreadPool.shutdown();
+        minorFileGatherThreadPool.shutdown();
+        deadLetterFileGatherThreadPool.shutdown();
     }
 
 
@@ -107,34 +138,37 @@ public class DataGatherInstance implements AutoCloseable {
 
     public void executeMinorJob() {
         execute(
-                () -> doMinorFileGather(
-                        minorQueue.poll(5, TimeUnit.SECONDS)
+                () -> minorFileGatherThreadPool.execute(
+                        () -> doMinorFileGather(minorQueue.poll())
                 )
         );
     }
 
     public void executeMajorJob() {
         execute(
-                () -> doMajorFileGather(
-                        majorQueue.poll(5, TimeUnit.SECONDS)
+                () -> majorFileGatherThreadPool.execute(
+                        () -> doMajorFileGather(majorQueue.poll())
                 )
         );
     }
 
     public void executeDeadLetterJob() {
         execute(
-                () -> {
-                    JobInfo jobInfo = deadLetterQueue.poll(5, TimeUnit.SECONDS);
-                    if (Objects.nonNull(jobInfo)) {
-                        if (jobInfo.getFile().getSize() > properties.getCommonProperties().getMinorMajorThreshold()) {
-                            doMajorFileGather(jobInfo);
-                        } else {
-                            doMinorFileGather(jobInfo);
+                () -> deadLetterFileGatherThreadPool.execute(
+                        () -> {
+                            JobInfo jobInfo = deadLetterQueue.poll();
+                            if (Objects.nonNull(jobInfo)) {
+                                if (jobInfo.getFile().getSize() > properties.getCommonProperties().getMinorMajorThreshold()) {
+                                    doMajorFileGather(jobInfo);
+                                } else {
+                                    doMinorFileGather(jobInfo);
+                                }
+                            }
                         }
-                    }
-                }
+                )
         );
     }
+
     private void doMajorFileGather(JobInfo jobInfo) {
         try {
             fileGather(jobInfo, (info, job) -> job.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
@@ -185,18 +219,14 @@ public class DataGatherInstance implements AutoCloseable {
     }
 
     private void addDeadLetterQueue(JobInfo jobInfo) {
-        try {
-            Integer retryCount = deadJobRetryTable.merge(jobInfo.toString(), 1, (ov, nv) -> ov < 3 ? ov + 1 : ov);
-            if (retryCount < properties.getCommonProperties().getDeadRetry()) {
-                deadLetterQueue.put(jobInfo);
-                log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName());
-                DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
-            } else {
-                deadJobRetryTable.remove(jobInfo.toString());
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IFTPException(e);
+        Integer retryCount = deadJobRetryTable.merge(jobInfo.toString(), 1, (ov, nv) -> ov < 3 ? ov + 1 : ov);
+        if (retryCount < properties.getCommonProperties().getDeadRetry()) {
+            deadLetterQueue.offer(jobInfo);
+            log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName());
+            executeDeadLetterJob();
+            DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
+        } else {
+            deadJobRetryTable.remove(jobInfo.toString());
         }
     }
 

@@ -26,6 +26,8 @@ public class Constants {
 
     public static final Integer CORE = Runtime.getRuntime().availableProcessors();
 
+    public static final Integer SINGLE_THREADED = 1;
+
     public static final String FILE_COLLECT_JOB_HANDLER = "FILE_COLLECT_JOB_HANDLER";
 
     public static final String SYNC_FILE_KEY = "data:gather:${productKey}:${deviceKey}:filename";

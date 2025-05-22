@@ -15,33 +15,16 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Component
-public class DataGatherFactory implements InitializingBean {
+public class DataGatherFactory {
 
-    private static ThreadPoolExecutor majorFileGatherThreadPool;
-    private static ThreadPoolExecutor minorFileGatherThreadPool;
-    private static ThreadPoolExecutor deadLetterFileGatherThreadPool;
 
     private static final Map<String, Map<String, DataGatherInstance>> dataGatherMap = new ConcurrentHashMap<>();
-    private static final ScheduledExecutorService scheduleDemon = new ScheduledThreadPoolExecutor(1, new DefaultThreadFactory("data-gather-schedule"));
-
-    @Autowired
-    public void setThreadPoolExecutor(
-            @Qualifier(value = "majorFileGatherThreadPool") ThreadPoolExecutor majorFileGatherThreadPool,
-            @Qualifier(value = "minorFileGatherThreadPool")ThreadPoolExecutor minorFileGatherThreadPool,
-            @Qualifier(value = "deadLetterFileGatherThreadPool")ThreadPoolExecutor deadLetterFileGatherThreadPool
-    ) {
-        synchronized (this) {
-            DataGatherFactory.majorFileGatherThreadPool = majorFileGatherThreadPool;
-            DataGatherFactory.minorFileGatherThreadPool = minorFileGatherThreadPool;
-            DataGatherFactory.deadLetterFileGatherThreadPool = deadLetterFileGatherThreadPool;
-        }
-    }
 
     protected static DataGatherInstance getDataGather(FtpClientProperties properties, JobInfo jobInfo) {
         Map<String, DataGatherInstance> specifiedAddressDataGather = dataGatherMap.computeIfAbsent(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), k -> new ConcurrentHashMap<>());
         return specifiedAddressDataGather.computeIfAbsent(jobInfo.getGatherDevice(),
                 k -> IMinioClientContext.minioClientPoolStream(
-                        minioClient -> new DataGatherInstance(minioClient, properties)
+                        minioClient -> new DataGatherInstance(minioClient, properties, jobInfo.getGatherDevice())
                 )
         );
     }
@@ -90,17 +73,18 @@ public class DataGatherFactory implements InitializingBean {
                 ));
     }
 
-
-    @Override
-    public void afterPropertiesSet() {
-        scheduleDemon.scheduleWithFixedDelay(
-                () -> ThreadPoolExecutorWrapper.alwaysMultiTaskExecutor(
-                        dataGatherMap.values().stream().map(Map::values).flatMap(Collection::stream).collect(Collectors.toList()),
-                        deadLetterFileGatherThreadPool,
-                        DataGatherInstance::executeDeadLetterJob
-                ), 1, 5, TimeUnit.SECONDS
-        );
+    public static Map<String, Map<String, Integer[]>> poolSize() {
+        return dataGatherMap.entrySet().stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        outerEntry -> outerEntry.getValue().entrySet().stream()
+                                .collect(Collectors.toMap(
+                                        Map.Entry::getKey,
+                                        innerEntry -> innerEntry.getValue().monitor().poolSize()
+                                ))
+                ));
     }
+
 
 
     public interface PutJob {
@@ -117,7 +101,7 @@ public class DataGatherFactory implements InitializingBean {
             public void submit(FtpClientProperties properties, JobInfo jobInfo) {
                 doSubmit(properties, jobInfo, this,
                         dataGatherInstance -> {
-                            minorFileGatherThreadPool.submit(dataGatherInstance::executeMinorJob);
+                            dataGatherInstance.executeMinorJob();
                             super.submit(properties, jobInfo);
                         }
                 );
@@ -130,35 +114,22 @@ public class DataGatherFactory implements InitializingBean {
             public void submit(FtpClientProperties properties, JobInfo jobInfo) {
                 doSubmit(properties, jobInfo, this,
                         dataGatherInstance -> {
-                            majorFileGatherThreadPool.submit(dataGatherInstance::executeMajorJob);
+                            dataGatherInstance.executeMajorJob();
                             super.submit(properties, jobInfo);
                         }
                 );
             }
-
 
         };
 
         protected void doSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy, SubmitFunction function) {
             DataGatherInstance dataGatherInstance = DataGatherFactory.getDataGather(properties, jobInfo);
             if (Objects.nonNull(dataGatherInstance)) {
-                try {
-                    boolean isSubmit = dataGatherInstance.submit(jobInfo, policy);
-                    if (isSubmit) {
-                        function.submit(dataGatherInstance);
-                    } else {
-                        submitDeadLetterQueue(jobInfo, policy, dataGatherInstance);
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    submitDeadLetterQueue(jobInfo, policy, dataGatherInstance);
+                boolean isSubmit = dataGatherInstance.submit(jobInfo, policy);
+                if (isSubmit) {
+                    function.submit(dataGatherInstance);
                 }
             }
-        }
-
-        private void submitDeadLetterQueue(JobInfo jobInfo, GatherPolicy policy, DataGatherInstance dataGatherInstance) {
-            log.warn("[{}] Queue {} is full. file name = {}", jobInfo.getGatherDevice(), policy, jobInfo.getFile().getName());
-            dataGatherInstance.submitDeadLetterQueue(jobInfo);
         }
 
         protected interface SubmitFunction {

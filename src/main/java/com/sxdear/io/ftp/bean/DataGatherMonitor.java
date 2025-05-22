@@ -95,6 +95,8 @@ public class DataGatherMonitor {
         private Map<String, Map<String, List<String>>> gatherFiles;
 
         private Map<String, Map<String, Integer[]>> queueSize;
+
+        private Map<String, Map<String, Integer[]>> poolSize;
     }
 
     private static String getPoolName(ThreadPoolExecutor executor) {
@@ -118,7 +120,8 @@ public class DataGatherMonitor {
                 threadPoolMonitor(),
                 MonitorDateGatherInstance.getMonitorQueueFiles(),
                 MonitorGatheringFiles.getMonitorRunningFiles(),
-                MonitorDateGatherInstance.getMonitorQueueSize()
+                MonitorDateGatherInstance.getMonitorQueueSize(),
+                MonitorDateGatherInstance.getMonitorPoolSize()
         );
     }
 
@@ -171,6 +174,10 @@ public class DataGatherMonitor {
 
         public static Map<String, Map<String, Integer[]>> getMonitorQueueSize() {
             return DataGatherFactory.queueSize();
+        }
+
+        public static Map<String, Map<String, Integer[]>> getMonitorPoolSize() {
+            return DataGatherFactory.poolSize();
         }
 
     }
