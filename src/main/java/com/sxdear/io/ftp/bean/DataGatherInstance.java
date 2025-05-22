@@ -27,9 +27,9 @@ public class DataGatherInstance implements AutoCloseable {
 
     private final Map<String, Integer> deadJobRetryTable = new ConcurrentHashMap<>();
 
-    private static final ArrayBlockingQueue<JobInfo> deadLetterQueue = new ArrayBlockingQueue<>(1024);
-    private static final ArrayBlockingQueue<JobInfo> minorQueue = new ArrayBlockingQueue<>(4096);
-    private static final ArrayBlockingQueue<JobInfo> majorQueue = new ArrayBlockingQueue<>(2048);
+    private final ArrayBlockingQueue<JobInfo> deadLetterQueue = new ArrayBlockingQueue<>(1024);
+    private final ArrayBlockingQueue<JobInfo> minorQueue = new ArrayBlockingQueue<>(4096);
+    private final ArrayBlockingQueue<JobInfo> majorQueue = new ArrayBlockingQueue<>(2048);
     private final Monitor monitor;
 
     public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties) {
@@ -55,7 +55,7 @@ public class DataGatherInstance implements AutoCloseable {
 
 
 
-    public static class Monitor {
+    public class Monitor {
 
         public Integer[] queueSize() {
             return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
