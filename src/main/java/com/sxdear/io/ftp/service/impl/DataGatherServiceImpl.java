@@ -107,8 +107,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                 file,
                                 gatherNode,
                                 gatherDevice,
-                                scannerFilePath,
-                                jobParam
+                                scannerFilePath
                         );
                     }
 
@@ -133,8 +132,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
             FTPFile file,
             String gatherNode,
             String gatherDevice,
-            String path,
-            DataGatherJobParam jobParam
+            String path
             ) {
         DataGatherMonitor.MonitorRunningFile.addMonitorFile(gatherNode, gatherDevice, file.getName());
         JobInfo jobInfo = buildJobInfo(ftpClientProperties, downloadPath, uploadPath, file, gatherDevice);
@@ -145,7 +143,9 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                     originFileProcess(dataGatherProperties, downloadPath, file, gatherDevice, path, syncFileInfo);
                     clearTempFile(gatherDevice, path, syncFileInfo);
                     log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
-                    DataGatherMonitor.MonitorRunningFile.removeMonitorFile(gatherNode, gatherDevice, file.getName());
+                    AsyncExecutorHandler.execute(
+                            () -> DataGatherMonitor.MonitorRunningFile.removeMonitorFile(gatherNode, gatherDevice, file.getName())
+                    );
                 }
         );
     }

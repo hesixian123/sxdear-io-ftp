@@ -1,5 +1,5 @@
 server:
-  port: 8383
+  port: 8384
 
 logging:
   level:
@@ -29,7 +29,6 @@ data:
       expire-time-rate: 1.5
       read-timeout: PT10S
       connect-timeout: PT10S
-      sing-point-client-count: 100
       buffer-size: 16KB
       minor-major-Threshold: 3MB
       dead-retry: 5
