@@ -16,14 +16,50 @@ import java.util.Objects;
 @Configuration
 @ConfigurationProperties(prefix = "data.gather.minio")
 public class IMinioProperties {
+
+    /**
+     * Minio 连接端点
+     */
     private String endpoint;
+
+    /**
+     * Minio 访问密钥
+     */
     private String accessKey;
+
+    /**
+     * Minio 私密密钥
+     */
     private String secretKey;
+
+    /**
+     * Minio 桶名称
+     */
     private String bucketName;
+
+    /**
+     * Minio 文件上传基础路径
+     */
     private String basePath;
+
+    /**
+     * Minio 大文件分片基础大小
+     */
     private String baseChunkSize;
+
+    /**
+     * Minio 上传文件预签名 url 过期时间
+     */
     private String preSignatureUrlExpireDays;
+
+    /**
+     * Minio 连接配置
+     */
     private Connect connect;
+
+    /**
+     * Minio 客户端请求配置
+     */
     private Request request;
 
     public Duration getPreSignatureUrlExpireDays() {
@@ -49,9 +85,24 @@ public class IMinioProperties {
     @Setter
     public static class Connect {
 
+        /**
+         * Minio 客户端连接超时时间
+         */
         private String connectTimeout;
+
+        /**
+         * Minio 数据读取超时时间
+         */
         private String readTimeout;
+
+        /**
+         * Minio 数据写入超时时间
+         */
         private String writeTimeout;
+
+        /**
+         * Minio 请求失败重试次数
+         */
         private Integer retries;
 
         public Duration getConnectTimeout() {
@@ -74,8 +125,14 @@ public class IMinioProperties {
     @Setter
     public static class Request {
 
+        /**
+         * Minio 请求最大并发数
+         */
         private Integer maxRequests;
 
+        /**
+         * Minio 单主机最大请求并发数
+         */
         private Integer maxRequestsPerHost;
 
         public Integer getMaxRequests() {
