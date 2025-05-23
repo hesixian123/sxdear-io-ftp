@@ -5,7 +5,6 @@ import com.sxdear.io.ftp.config.JobInfo;
 import com.sxdear.io.ftp.config.SyncFileInfoGather;
 import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
-import com.sxdear.io.ftp.exceptions.IFTPException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 
@@ -221,7 +220,7 @@ public class DataGatherInstance implements AutoCloseable {
     }
 
     private void addDeadLetterQueue(JobInfo jobInfo) {
-        Integer retryCount = deadJobRetryTable.merge(jobInfo.toString(), 1, (ov, nv) -> ov < 3 ? ov + 1 : ov);
+        Integer retryCount = deadJobRetryTable.merge(jobInfo.toString(), 1, (ov, nv) -> ov < properties.getCommonProperties().getDeadRetry() ? ov + 1 : ov);
         if (retryCount < properties.getCommonProperties().getDeadRetry()) {
             deadLetterQueue.offer(jobInfo);
             log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName());

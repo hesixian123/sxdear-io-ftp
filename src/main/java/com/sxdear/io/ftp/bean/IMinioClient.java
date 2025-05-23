@@ -99,7 +99,7 @@ public class IMinioClient extends MinioAsyncClient {
                             log.error("Upload minio failed, path = {}", path, exception);
                         } else {
                             log.debug("Upload minio success. path = {}, md5 = {}", path, response.etag());
-                            Boolean isUpload = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+                            Boolean isUpload = retryableValidateCompleteMultipartUploadAfter(filesize, response, args);
                             if (Boolean.TRUE.equals(isUpload)) {
                                 try {
                                     return this.getPresignedObjectUrl(
@@ -126,6 +126,19 @@ public class IMinioClient extends MinioAsyncClient {
         }
     }
 
+    private Boolean retryableValidateCompleteMultipartUploadAfter(long filesize, ObjectWriteResponse response, CommonUploadArgs args) {
+        return retryable(properties.getConnect().getRetries(), new RetryFunction<Boolean>() {
+            @Override
+            public boolean qualifier(CompletableFuture<Boolean> value) {
+                return Boolean.FALSE.equals(value.join());
+            }
+
+            @Override
+            public CompletableFuture<Boolean> retry() {
+                return validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+            }
+        });
+    }
 
 
     public String multipartUpload(String path, InputStream inputStream, long filesize) {
@@ -175,7 +188,7 @@ public class IMinioClient extends MinioAsyncClient {
                 if (Boolean.TRUE.equals(isCompleteBefore)) {
                     ObjectWriteResponse response = this.completeMultipartUpload(args, uploadId, parts.toArray(new Part[0]));
                     if (Objects.nonNull(response)) {
-                        Boolean isCompleteAfter = this.validateCompleteMultipartUploadAfter(args, response.etag(), filesize);
+                        Boolean isCompleteAfter = retryableValidateCompleteMultipartUploadAfter(filesize, response, args);
                         if (Boolean.TRUE.equals(isCompleteAfter)) {
                             GetPresignedObjectUrlArgs urlArgs = GetPresignedObjectUrlArgs.builder()
                                     .method(Method.GET)
@@ -250,8 +263,9 @@ public class IMinioClient extends MinioAsyncClient {
     private CompletableFuture<String> applyForUploadId(CommonUploadArgs args) {
         try {
             return this.createMultipartUploadAsync(args.bucket(), args.region(), args.object(), args.headers(), args.extraQueryParams())
-                    .orTimeout(properties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS)
-                    .thenApply(
+                    .orTimeout(
+                            properties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS
+                    ).thenApply(
                             response -> response.result().uploadId()
                     );
         } catch (InsufficientDataException
@@ -377,9 +391,9 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
 
-    private Boolean validateCompleteMultipartUploadAfter(CommonUploadArgs args, String etag, long size) {
+    private CompletableFuture<Boolean> validateCompleteMultipartUploadAfter(CommonUploadArgs args, String etag, long size) {
         try {
-            StatObjectResponse response = this.statObjectAsync(
+            return this.statObjectAsync(
                     StatObjectArgs.builder()
                             .bucket(args.bucket())
                             .region(args.region())
@@ -388,11 +402,24 @@ public class IMinioClient extends MinioAsyncClient {
                             .extraHeaders(args.headers())
                             .extraQueryParams(args.extraQueryParams())
                             .build()
-            ).join();
-            if (Objects.isNull(response) || response.deleteMarker()) {
-                return Boolean.FALSE;
-            }
-            return size == response.size();
+            ).orTimeout(
+                    properties.getConnect().getReadTimeout().getSeconds(), TimeUnit.SECONDS
+            ).handle(
+                    (response, throwable) -> {
+                        if (Objects.nonNull(throwable)) {
+                            if (throwable instanceof TimeoutException) {
+                                log.warn("Validate complete multipart upload after timeout.");
+                            } else {
+                                log.error("Validate complete multipart upload after failed, args = {}", args, throwable);
+                            }
+                            return Boolean.FALSE;
+                        }
+                        if (Objects.isNull(response) || response.deleteMarker()) {
+                            return Boolean.FALSE;
+                        }
+                        return size == response.size();
+                    }
+            );
         } catch (InsufficientDataException
                  | InternalException
                  | InvalidKeyException

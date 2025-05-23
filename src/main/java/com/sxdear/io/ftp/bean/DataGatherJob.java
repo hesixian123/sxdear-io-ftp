@@ -36,7 +36,13 @@ public class DataGatherJob {
             try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(memory)) {
                 log.debug("[{}] -> Downloading ftp minor file. file name = {}", gatherDevice, file.getName());
                 CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadFile(ftpPath, bufferedOutputStream);
-                log.info("[{}] -> Download ftp minor file {}. file name = {}", gatherDevice, Boolean.TRUE.equals(downloadResultFuture.get()) ? "succeeded" : "failed", file.getName());
+                boolean isAlreadyDownloaded = Boolean.TRUE.equals(downloadResultFuture.get());
+                if (isAlreadyDownloaded) {
+                    log.info("[{}] -> Download ftp minor file succeeded. file name = {}", gatherDevice, file.getName());
+                } else {
+                    log.warn("[{}] -> Download ftp minor file failed. file name = {}", gatherDevice, file.getName());
+                    return new SyncFileInfoGather();
+                }
             }
             try (BufferedInputStream bufferedInputStream = new BufferedInputStream(new ByteArrayInputStream(memory.toByteArray()))){
                 log.debug("[{}] -> Uploading minio minor file. file name = {}", gatherDevice, file.getName());
@@ -69,7 +75,13 @@ public class DataGatherJob {
                 try(BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(outputStream)) {
                     log.debug("[{}] -> Downloading ftp major file. file name = {}", gatherDevice, file.getName());
                     CompletableFuture<Boolean> downloadResultFuture = ftpClient.downloadPartFile(file, ftpPath, bufferedOutputStream);
-                    log.info("[{}] -> Download ftp major file {}. file name = {}", gatherDevice, Boolean.TRUE.equals(downloadResultFuture.get()) ? "succeeded" : "failed", file.getName());
+                    boolean isAlreadyDownloaded = Boolean.TRUE.equals(downloadResultFuture.get());
+                    if (isAlreadyDownloaded) {
+                        log.info("[{}] -> Download ftp major file succeeded. file name = {}", gatherDevice, file.getName());
+                    } else {
+                        log.warn("[{}] -> Download ftp major file failed. file name = {}", gatherDevice, file.getName());
+                        return new SyncFileInfoGather();
+                    }
                 }
                 try (BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream)){
                     log.debug("[{}] -> Uploading minio major file. file name = {}", gatherDevice, file.getName());
