@@ -3,14 +3,14 @@ server:
 
 logging:
   level:
-    com.sxdear.io.ftp.*: debug
+    com.sxdear.io.ftp.*: INFO
 
 data:
   gather:
     thread-pool:
       minor:
-        core: 1
-        max: 1
+        core: 2
+        max: 2
         size: 2048
       major:
         core: 1
@@ -37,6 +37,9 @@ data:
       base-path: ${spring.profiles.active}/device/
       base-chunk-size: 5MB
       pre-signature-url-expire-days: P7D
+      request:
+        max-requests: 32
+        max-requests-per-host: 8
       connect:
         connect-timeout: PT10S
         read-timeout: PT30S

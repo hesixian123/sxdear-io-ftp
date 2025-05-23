@@ -7,14 +7,32 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.Objects;
 
+/**
+ * 采集实例线程池配置信息
+ */
 @Setter
 @Configuration
 @ConfigurationProperties(prefix = "data.gather.thread-pool")
 public class ThreadPoolProperties {
 
+    /**
+     * 采集实例小文件处理线程池
+     */
     private ThreadInfo minor;
+
+    /**
+     * 采集实例大文件处理线程池
+     */
     private ThreadInfo major;
+
+    /**
+     * 采集实例死信队列处理线程池
+     */
     private ThreadInfo dead;
+
+    /**
+     * Minio OkHttp 实例 Dispatcher 线程池
+     */
     private ThreadInfo dispatcher;
 
     public ThreadInfo getMinor() {
@@ -48,10 +66,19 @@ public class ThreadPoolProperties {
     @Setter
     public static class ThreadInfo {
 
+        /**
+         * 线程池核心线程数
+         */
         private Integer core;
 
+        /**
+         * 最大核心数
+         */
         private Integer max;
 
+        /**
+         * 线程池容量
+         */
         private Integer size;
 
         public Integer getCore() {

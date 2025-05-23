@@ -17,13 +17,44 @@ import java.util.Objects;
 @ConfigurationProperties(prefix = "data.gather.ftp")
 public class IFTPProperties {
 
+    /**
+     * 采集文件缓存名称到 redis 的过期时间倍率，过期时间通过 cron 表达式计算周期 * 倍率 = 缓存过期时间
+     */
     private Double expireTimeRate;
+
+    /**
+     * FTPClient 读取数据超时时间
+     */
     private String readTimeout;
+
+    /**
+     * FTPClient 连接超时时间
+     */
     private String connectTimeout;
+
+    /**
+     * FTPClient 缓冲区大小
+     */
     private String bufferSize;
+
+    /**
+     * 文件大小区分阈值
+     */
     private String minorMajorThreshold;
+
+    /**
+     * 死信队列重试次数
+     */
     private Integer deadRetry;
+
+    /**
+     * 基础线程池最大线程数
+     */
     private Integer threadMaxCount;
+
+    /**
+     * FTPClient 下载分片配置
+     */
     private Part part;
 
     public Double getExpireTimeRate() {
@@ -76,10 +107,19 @@ public class IFTPProperties {
     @Setter
     public static class Part {
 
+        /**
+         * 基础分片大小
+         */
         private String baseChunkSize;
 
+        /**
+         * 基础分片数量
+         */
         private Integer baseChunkCount;
 
+        /**
+         * 分片下载失败最大重试次数
+         */
         private Integer retryMaxCount;
 
         public Long getBaseChunkSize() {
