@@ -7,10 +7,27 @@ logging:
 
 data:
   gather:
-    pool:
+    thread-pool:
+      minor:
+        core: 1
+        max: 1
+        size: 2048
+      major:
+        core: 1
+        max: 1
+        size: 2048
+      dead:
+        core: 1
+        max: 1
+        size: 1024
+      dispatcher:
+        core: 4
+        max: 8
+        size: 128
+    object-pool:
       max-idle: 4
       min-idle: 2
-      max-total: 8
+      max-total: 16
       max-wait: PT15S
     minio:
       endpoint: http://43.139.38.23:9000
@@ -22,19 +39,19 @@ data:
       pre-signature-url-expire-days: P7D
       connect:
         connect-timeout: PT10S
-        read-timeout: PT10S
-        write-timeout: PT10S
+        read-timeout: PT30S
+        write-timeout: PT30S
         retries: 5
     ftp:
       expire-time-rate: 1.5
-      read-timeout: PT10S
+      read-timeout: PT120S
       connect-timeout: PT10S
-      buffer-size: 16KB
+      buffer-size: 64KB
       minor-major-Threshold: 3MB
       dead-retry: 5
-      thread-max-count: 2
+      thread-max-count: 16
       part:
-        base-chunk-size: 1MB
+        base-chunk-size: 5MB
         base-chunk-count: 3
         retry-max-count: 5
 

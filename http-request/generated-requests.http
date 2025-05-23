@@ -54,7 +54,7 @@ Content-Type: application/json
       "time": 10,
       "unit": "MINUTES"
     },
-    "path": "/home/2025/05/20/20250520/merge",
+    "path": "/home/2025/05/20/20250520/major",
     "filenameRegexes": ["*"],
     "duplicateFilePolicy": "RENAME",
     "originFilePolicy": "NONE",

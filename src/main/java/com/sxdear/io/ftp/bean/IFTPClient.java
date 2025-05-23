@@ -11,7 +11,6 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
-import org.apache.commons.net.ftp.FTPReply;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -128,9 +127,12 @@ public class IFTPClient extends FTPClient {
 
                                 for (int i = 0; i < chunkCount; i++) {
                                     final long startPoint = i * chunkSize;
-                                    final long endPoint = (i == chunkCount - 1) ? file.getSize() - 1 : (i + 1) * chunkSize - 1;
-                                    points.put(startPoint, endPoint); // 写入缓存作为断点续传
+                                    final long endPoint = Math.min((i + 1) * chunkSize - 1, file.getSize() - 1);
+                                    if (startPoint <= endPoint) {
+                                        points.put(startPoint, endPoint); // 写入缓存作为断点续传
+                                    }
                                 }
+                                log.debug("points: {}", points);
                                 return downloadChunk(downloadPath, outputStream, file, points, 0);
                             } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt(); // 恢复中断标志
@@ -216,7 +218,8 @@ public class IFTPClient extends FTPClient {
 
     private long calculateChunkSize(long fileSize, int chunkCount) {
         Long baseChunkSize = properties.getCommonProperties().getPart().getBaseChunkSize();
-        return Math.min(Math.max(fileSize / chunkCount, baseChunkSize), 10 * baseChunkSize);
+        long calculatedSize = (long) Math.ceil((double) fileSize / chunkCount);
+        return Math.min(Math.max(calculatedSize, baseChunkSize), 10 * baseChunkSize);
     }
 
     public void uploadFile(String uploadPath, InputStream inputStream) {

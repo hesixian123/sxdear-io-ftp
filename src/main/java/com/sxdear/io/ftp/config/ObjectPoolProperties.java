@@ -11,7 +11,7 @@ import java.util.Objects;
 
 @Setter
 @Configuration
-@ConfigurationProperties(prefix = "data.gather.pool")
+@ConfigurationProperties(prefix = "data.gather.object-pool")
 public class ObjectPoolProperties {
 
     private Integer maxIdle;

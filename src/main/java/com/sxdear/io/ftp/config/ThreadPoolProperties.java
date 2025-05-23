@@ -9,7 +9,7 @@ import java.util.Objects;
 
 @Setter
 @Configuration
-@ConfigurationProperties(prefix = "data.gather.thread")
+@ConfigurationProperties(prefix = "data.gather.thread-pool")
 public class ThreadPoolProperties {
 
     private ThreadInfo minor;
