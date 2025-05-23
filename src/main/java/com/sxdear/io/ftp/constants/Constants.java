@@ -38,13 +38,13 @@ public class Constants {
 
     public static final String DEFAULT_FTP_MINOR_MAJOR_THRESHOLD = "3MB";
 
-    public static final String DEFAULT_FTP_BASE_CHUNK_SIZE = "1MB";
+    public static final String DEFAULT_FTP_BASE_CHUNK_SIZE = "5MB";
 
     public static final Integer DEFAULT_FTP_BASE_CHUNK_COUNT = 3;
 
     public static final Integer DEFAULT_FTP_RETRY_MAX_COUNT = 3;
 
-    public static final String DEFAULT_FTP_BUFFER_SIZE = "8KB";
+    public static final String DEFAULT_FTP_BUFFER_SIZE = "64KB";
 
     public static final Integer DEFAULT_FTP_SING_POINT_CLIENT_COUNT = 100;
 
@@ -56,7 +56,7 @@ public class Constants {
 
     public static final Double DEFAULT_FTP_EXPIRE_TIME_ALWAYS = -1D;
 
-    public static final String DEFAULT_FTP_READ_TIMEOUT = "PT10S";
+    public static final String DEFAULT_FTP_READ_TIMEOUT = "PT120S";
 
     public static final Boolean DEFAULT_FTP_ENABLED = Boolean.FALSE;
 
@@ -80,21 +80,21 @@ public class Constants {
 
     public static final String DEFAULT_MINIO_CONNECT_TIMEOUT = "PT10S";
 
-    public static final String DEFAULT_MINIO_READ_TIMEOUT = "PT10S";
+    public static final String DEFAULT_MINIO_READ_TIMEOUT = "PT15S";
 
-    public static final String DEFAULT_MINIO_WRITE_TIMEOUT = "PT10S";
+    public static final String DEFAULT_MINIO_WRITE_TIMEOUT = "PT15S";
 
     public static final Integer DEFAULT_MINIO_RETRIES = 5;
 
     public static final String DEFAULT_MINIO_BASE_CHUNK_SIZE = "5MB";
 
-    public static final Integer DEFAULT_MINIO_MAX_REQUESTS = CORE / 2;
+    public static final Integer DEFAULT_MINIO_MAX_REQUESTS = CORE << 2;
 
-    public static final Integer DEFAULT_MINIO_MAX_REQUESTS_PER_HOST = CORE / 4;
+    public static final Integer DEFAULT_MINIO_MAX_REQUESTS_PER_HOST = CORE;
 
     public static final String DEFAULT_MINIO_PRE_SIGNATURE_URL_EXPIRE_DAYS = "P7D";
 
-    public static final Integer DEFAULT_OBJECT_POOL_MAX_IDLE = CORE / 2;
+    public static final Integer DEFAULT_OBJECT_POOL_MAX_IDLE = 4;
 
     public static final Integer DEFAULT_OBJECT_POOL_MIN_IDLE = 2;
 
@@ -118,15 +118,15 @@ public class Constants {
 
         public static final Integer DEFAULT_MAJOR_SIZE = DEFAULT_THREAD_POOL_SIZE;
 
-        public static final Integer DEFAULT_DEAD_CORE = 2;
+        public static final Integer DEFAULT_DEAD_CORE = 1;
 
-        public static final Integer DEFAULT_DEAD_MAX = 2;
+        public static final Integer DEFAULT_DEAD_MAX = 1;
 
         public static final Integer DEFAULT_DEAD_SIZE = DEFAULT_THREAD_POOL_SIZE * 2;
 
-        public static final Integer DEFAULT_DISPATCHER_CORE = CORE / 4;
+        public static final Integer DEFAULT_DISPATCHER_CORE = CORE / 2;
 
-        public static final Integer DEFAULT_DISPATCHER_MAX = CORE / 2;
+        public static final Integer DEFAULT_DISPATCHER_MAX = CORE;
 
         public static final Integer DEFAULT_DISPATCHER_SIZE = DEFAULT_THREAD_POOL_SIZE;
     }

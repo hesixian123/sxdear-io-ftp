@@ -4,16 +4,15 @@ import com.sxdear.io.ftp.config.FtpClientProperties;
 import com.sxdear.io.ftp.config.JobInfo;
 import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
-import lombok.AllArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -83,19 +82,6 @@ public class DataGatherFactory {
                                 ))
                 ));
     }
-
-    public static Map<String, Map<String, Integer[]>> poolSize() {
-        return dataGatherMap.entrySet().stream()
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        outerEntry -> outerEntry.getValue().entrySet().stream()
-                                .collect(Collectors.toMap(
-                                        Map.Entry::getKey,
-                                        innerEntry -> innerEntry.getValue().monitor().poolSize()
-                                ))
-                ));
-    }
-
 
 
     public interface PutJob {

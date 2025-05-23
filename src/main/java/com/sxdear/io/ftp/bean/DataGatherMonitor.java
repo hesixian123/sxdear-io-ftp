@@ -1,6 +1,7 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.exceptions.IFTPException;
+import com.sxdear.io.ftp.utils.FileUtils;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.apache.commons.pool2.PooledObjectState;
@@ -81,12 +82,13 @@ public class DataGatherMonitor {
     }
 
     @Getter
-    @AllArgsConstructor
     public static class GatherMonitorInfo {
+
+        private Map<String, Object> system;
 
         private Map<String, Map<Object, Long>> ftpClients;
 
-        Map<PooledObjectState, Long> minioClients;
+        private Map<PooledObjectState, Long> minioClients;
 
         private List<ThreadPoolInfo> threadPools;
 
@@ -96,7 +98,40 @@ public class DataGatherMonitor {
 
         private Map<String, Map<String, Integer[]>> queueSize;
 
-        private Map<String, Map<String, Integer[]>> poolSize;
+        public GatherMonitorInfo system(Map<String, Object> system) {
+            this.system = system;
+            return this;
+        }
+
+        public GatherMonitorInfo ftpClients(Map<String, Map<Object, Long>> ftpClients) {
+            this.ftpClients = ftpClients;
+            return this;
+        }
+
+        public GatherMonitorInfo minioClients(Map<PooledObjectState, Long> minioClients) {
+            this.minioClients = minioClients;
+            return this;
+        }
+
+        public GatherMonitorInfo threadPools(List<ThreadPoolInfo> threadPools) {
+            this.threadPools = threadPools;
+            return this;
+        }
+
+        public GatherMonitorInfo queueFiles(Map<String, Map<String, List<List<String>>>> queueFiles) {
+            this.queueFiles = queueFiles;
+            return this;
+        }
+
+        public GatherMonitorInfo gatherFiles(Map<String, Map<String, List<String>>> gatherFiles) {
+            this.gatherFiles = gatherFiles;
+            return this;
+        }
+
+        public GatherMonitorInfo queueSize(Map<String, Map<String, Integer[]>> queueSize) {
+            this.queueSize = queueSize;
+            return this;
+        }
     }
 
     private static String getPoolName(ThreadPoolExecutor executor) {
@@ -114,15 +149,21 @@ public class DataGatherMonitor {
     }
 
     public static GatherMonitorInfo gatherMonitor() {
-        return new GatherMonitorInfo(
-                ftpClientMonitor(),
-                minioClientMonitor(),
-                threadPoolMonitor(),
-                MonitorDateGatherInstance.getMonitorQueueFiles(),
-                MonitorGatheringFiles.getMonitorRunningFiles(),
-                MonitorDateGatherInstance.getMonitorQueueSize(),
-                MonitorDateGatherInstance.getMonitorPoolSize()
-        );
+        return new GatherMonitorInfo()
+                .system(
+                        Map.of(
+                                "available processors", String.format("%sC", Runtime.getRuntime().availableProcessors()),
+                                "total memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().totalMemory())),
+                                "max memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().maxMemory())),
+                                "free memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().freeMemory()))
+                        )
+                )
+                .ftpClients(ftpClientMonitor())
+                .minioClients(minioClientMonitor())
+                .threadPools(threadPoolMonitor())
+                .queueFiles(MonitorDateGatherInstance.getMonitorQueueFiles())
+                .gatherFiles(MonitorGatheringFiles.getMonitorRunningFiles())
+                .queueSize(MonitorDateGatherInstance.getMonitorQueueSize());
     }
 
 
@@ -176,9 +217,6 @@ public class DataGatherMonitor {
             return DataGatherFactory.queueSize();
         }
 
-        public static Map<String, Map<String, Integer[]>> getMonitorPoolSize() {
-            return DataGatherFactory.poolSize();
-        }
-
     }
+
 }

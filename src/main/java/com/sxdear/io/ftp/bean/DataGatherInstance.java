@@ -83,13 +83,6 @@ public class DataGatherInstance implements AutoCloseable {
             return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
         }
 
-        public Integer[] poolSize() {
-            return new Integer[]{
-                    minorFileGatherThreadPool.getQueue().size(),
-                    majorFileGatherThreadPool.getQueue().size(),
-                    deadLetterFileGatherThreadPool.getQueue().size()};
-        }
-
         public List<String> deadFiles() {
             return queueFiles(deadLetterQueue);
         }

@@ -26,7 +26,7 @@ public class IFTPProperties {
     private Integer threadMaxCount;
     private Part part;
 
-    public Double getExpireTime() {
+    public Double getExpireTimeRate() {
         if (Objects.isNull(expireTimeRate)) {
             return Constants.DEFAULT_FTP_EXPIRE_TIME_RATE;
         } else {
@@ -69,7 +69,7 @@ public class IFTPProperties {
     }
     public Integer getThreadMaxCount() {
         return Objects.isNull(threadMaxCount) ?
-                Constants.CORE :
+                Constants.CORE << 1 :
                 Math.max(threadMaxCount, Constants.CORE);
     }
 

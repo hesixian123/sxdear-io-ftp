@@ -149,10 +149,10 @@ public class IMinioClient extends MinioAsyncClient {
                 String uploadId = value.handle(
                         (result, exception) -> {
                             if (Objects.nonNull(exception)) {
-                                if (exception instanceof TimeoutException) {
-                                    log.warn("Get minio upload id timeout.");
+                                if (exception.getCause() instanceof TimeoutException) {
+                                    log.warn("Get minio upload id timeout. file name = {}", args.object());
                                 } else {
-                                    log.error("Apply upload id failed, args = {}", args, exception);
+                                    log.error("Apply upload id failed. file name = {}", args.object(), exception);
                                 }
                                 return StringUtils.EMPTY;
                             }
@@ -286,7 +286,7 @@ public class IMinioClient extends MinioAsyncClient {
                     .handle(
                             (response, exception) -> {
                                 if (Objects.nonNull(exception)) {
-                                    log.error("Upload part failed, args = {}", args, exception);
+                                    log.error("Upload part failed, file name = {}", args.object(), exception);
                                 }
                                 return response;
                             }
@@ -356,7 +356,7 @@ public class IMinioClient extends MinioAsyncClient {
                     .handle(
                             (response, exception) -> {
                                 if (Objects.nonNull(exception)) {
-                                    log.error("Complete multipart upload failed, args = {}", args, exception);
+                                    log.error("Complete multipart upload failed, file name = {}", args.object(), exception);
                                 }
                                 return response;
                             }
@@ -408,9 +408,9 @@ public class IMinioClient extends MinioAsyncClient {
                     (response, throwable) -> {
                         if (Objects.nonNull(throwable)) {
                             if (throwable instanceof TimeoutException) {
-                                log.warn("Validate complete multipart upload after timeout.");
+                                log.warn("Validate complete multipart upload after timeout. file name = {}", args.object());
                             } else {
-                                log.error("Validate complete multipart upload after failed, args = {}", args, throwable);
+                                log.error("Validate complete multipart upload after failed, file name = {}", args.object(), throwable);
                             }
                             return Boolean.FALSE;
                         }
@@ -436,7 +436,7 @@ public class IMinioClient extends MinioAsyncClient {
                     .handle(
                             (response, exception) -> {
                                 if (Objects.nonNull(exception)) {
-                                    log.error("Abort multipart upload failed, args = {}", args, exception);
+                                    log.error("Abort multipart upload failed. file name = {}", args.object(), exception);
                                 }
                                 return response;
                             }
