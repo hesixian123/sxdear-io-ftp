@@ -10,6 +10,7 @@ import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
@@ -152,10 +153,14 @@ public class DataGatherMonitor {
         return new GatherMonitorInfo()
                 .system(
                         Map.of(
+                                "os name", System.getProperty("os.name"),
+                                "java version", System.getProperty("java.version"),
                                 "available processors", String.format("%sC", Runtime.getRuntime().availableProcessors()),
                                 "total memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().totalMemory())),
                                 "max memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().maxMemory())),
-                                "free memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().freeMemory()))
+                                "free memory", String.format("%sMB", FileUtils.bytesToMB(Runtime.getRuntime().freeMemory())),
+                                "active threads", ManagementFactory.getThreadMXBean().getThreadCount(),
+                                "jvm run param", ManagementFactory.getRuntimeMXBean().getInputArguments()
                         )
                 )
                 .ftpClients(ftpClientMonitor())
