@@ -1,5 +1,10 @@
 server:
   port: 8384
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
 
 logging:
   level:
@@ -84,5 +89,5 @@ spring:
           retryAttempts: 3
           retryInterval: 1500
   
-
-
+  
+  
