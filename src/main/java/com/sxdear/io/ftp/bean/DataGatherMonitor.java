@@ -1,9 +1,11 @@
 package com.sxdear.io.ftp.bean;
 
+import com.sxdear.io.ftp.constants.Constants;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.utils.FileUtils;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.pool2.PooledObjectState;
 import org.apache.commons.pool2.impl.DefaultPooledObject;
 import org.apache.commons.pool2.impl.DefaultPooledObjectInfo;
@@ -12,14 +14,8 @@ import org.springframework.stereotype.Component;
 
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.ThreadPoolExecutor;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 @Component
@@ -87,52 +83,18 @@ public class DataGatherMonitor {
 
         private Map<String, Object> system;
 
-        private Map<String, Map<Object, Long>> ftpClients;
-
-        private Map<PooledObjectState, Long> minioClients;
-
-        private List<ThreadPoolInfo> threadPools;
-
-        private Map<String, Map<String, List<List<String>>>> queueFiles;
-
-        private Map<String, Map<String, List<String>>> gatherFiles;
-
-        private Map<String, Map<String, Integer[]>> queueSize;
+        private Map<String, Object> client;
 
         public GatherMonitorInfo system(Map<String, Object> system) {
             this.system = system;
             return this;
         }
 
-        public GatherMonitorInfo ftpClients(Map<String, Map<Object, Long>> ftpClients) {
-            this.ftpClients = ftpClients;
+        public GatherMonitorInfo client(Map<String, Object> client) {
+            this.client = client;
             return this;
         }
 
-        public GatherMonitorInfo minioClients(Map<PooledObjectState, Long> minioClients) {
-            this.minioClients = minioClients;
-            return this;
-        }
-
-        public GatherMonitorInfo threadPools(List<ThreadPoolInfo> threadPools) {
-            this.threadPools = threadPools;
-            return this;
-        }
-
-        public GatherMonitorInfo queueFiles(Map<String, Map<String, List<List<String>>>> queueFiles) {
-            this.queueFiles = queueFiles;
-            return this;
-        }
-
-        public GatherMonitorInfo gatherFiles(Map<String, Map<String, List<String>>> gatherFiles) {
-            this.gatherFiles = gatherFiles;
-            return this;
-        }
-
-        public GatherMonitorInfo queueSize(Map<String, Map<String, Integer[]>> queueSize) {
-            this.queueSize = queueSize;
-            return this;
-        }
     }
 
     private static String getPoolName(ThreadPoolExecutor executor) {
@@ -163,12 +125,17 @@ public class DataGatherMonitor {
                                 "jvm run param", ManagementFactory.getRuntimeMXBean().getInputArguments()
                         )
                 )
-                .ftpClients(ftpClientMonitor())
-                .minioClients(minioClientMonitor())
-                .threadPools(threadPoolMonitor())
-                .queueFiles(MonitorDateGatherInstance.getMonitorQueueFiles())
-                .gatherFiles(MonitorGatheringFiles.getMonitorRunningFiles())
-                .queueSize(MonitorDateGatherInstance.getMonitorQueueSize());
+                .client(
+                        Map.of(
+                                "ftp client", ftpClientMonitor(),
+                                "minio client", minioClientMonitor(),
+                                "thread pools", threadPoolMonitor(),
+                                "queue files", MonitorDateGatherInstance.getMonitorQueueFiles(),
+                                "gathering files", MonitorGatheringFiles.getMonitorRunningFiles(),
+                                "queue size", MonitorDateGatherInstance.getMonitorQueueSize(),
+                                String.format("finished files (last: %s)", Constants.MONITOR_FINISHED_FILE_QUEUE_SIZE), MonitorGatherFinishFiles.getFinishedFiles()
+                        )
+                );
     }
 
 
@@ -222,6 +189,53 @@ public class DataGatherMonitor {
             return DataGatherFactory.queueSize();
         }
 
+    }
+
+    public static class MonitorGatherFinishFiles {
+        private MonitorGatherFinishFiles() {}
+
+        private static final Map<String, Map<String, BlockingQueueWithDiscard>> monitorFinishedFiles = new ConcurrentHashMap<>();
+
+        public static void addMonitorFile(String gatherNode, String gatherDevice, String filename) {
+            monitorFinishedFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>())
+                    .computeIfAbsent(gatherDevice, f -> new BlockingQueueWithDiscard(Constants.MONITOR_FINISHED_FILE_QUEUE_SIZE))
+                    .add(filename);
+        }
+
+        public static Map<String, Map<String, List<String>>> getFinishedFiles() {
+            return monitorFinishedFiles.entrySet().stream()
+                    .collect(Collectors.toMap(
+                            Map.Entry::getKey,
+                            outerEntry -> outerEntry.getValue().entrySet().stream()
+                                    .collect(Collectors.toMap(
+                                            Map.Entry::getKey,
+                                            innerEntry -> innerEntry.getValue().elements()
+                                    ))
+                    ));
+        }
+    }
+
+    public static class BlockingQueueWithDiscard {
+
+        private final ArrayBlockingQueue<String> queue;
+
+        public BlockingQueueWithDiscard(int capacity) {
+            queue = new ArrayBlockingQueue<>(capacity);
+        }
+
+        public void add(String item) {
+            if (queue.remainingCapacity() == 0) {
+                queue.poll();
+            }
+            queue.offer(item);
+        }
+
+        public List<String> elements() {
+            return Arrays.stream(queue.toArray())
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .collect(Collectors.toList());
+        }
     }
 
 }

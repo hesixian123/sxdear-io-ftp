@@ -104,6 +104,8 @@ public class Constants {
 
     public static final Path LOCAL_TEMP_PATH;
 
+    public static final Integer MONITOR_FINISHED_FILE_QUEUE_SIZE = 10;
+
     public static class ThreadConstants {
 
         public static final Integer DEFAULT_MINOR_CORE = 2;

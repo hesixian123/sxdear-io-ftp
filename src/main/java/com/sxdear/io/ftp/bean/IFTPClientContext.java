@@ -6,6 +6,8 @@ import com.sxdear.io.ftp.config.ObjectPoolProperties;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.net.ProtocolCommandEvent;
+import org.apache.commons.net.ProtocolCommandListener;
 import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPClientConfig;
@@ -156,6 +158,21 @@ public class IFTPClientContext {
         client.setControlKeepAliveReplyTimeout(Duration.ofSeconds(5));
         client.setActivePortRange(30000, 35000);
         client.setActiveExternalIPAddress("127.0.0.1");
+
+        client.addProtocolCommandListener(
+                new ProtocolCommandListener() {
+
+                    @Override
+                    public void protocolCommandSent(ProtocolCommandEvent event) {
+                        log.debug("[DEBUG] Protocol command sent: {}", event.getMessage());
+                    }
+
+                    @Override
+                    public void protocolReplyReceived(ProtocolCommandEvent event) {
+                        log.debug("[DEBUG] Protocol reply received: {}", event.getMessage());
+                    }
+                }
+        );
     }
 
     public static GenericObjectPool<IFTPClient> ftpClientPoolStream(FtpClientProperties properties) {

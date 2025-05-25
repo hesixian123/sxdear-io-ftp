@@ -143,7 +143,10 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                     clearTempFile(gatherDevice, path, syncFileInfo);
                     log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
                     AsyncExecutorHandler.execute(
-                            () -> DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(gatherNode, gatherDevice, file.getName())
+                            () -> {
+                                DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(gatherNode, gatherDevice, file.getName());
+                                DataGatherMonitor.MonitorGatherFinishFiles.addMonitorFile(gatherNode, gatherDevice, file.getName());
+                            }
                     );
                 }
         );

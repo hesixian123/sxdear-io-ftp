@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据监控实时展示</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        #jsonContainer {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            max-height: 500px;
+            overflow-y: auto;
+        }
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .json-key {
+            color: #d63384;
+        }
+        .json-string {
+            color: #20c997;
+        }
+        .json-number {
+            color: #fd7e14;
+        }
+        .json-boolean {
+            color: #0d6efd;
+        }
+        .json-null {
+            color: #6c757d;
+        }
+    </style>
+</head>
+<body>
+    <h1>数据采集监控实时数据</h1>
+    <div id="jsonContainer">
+        <pre id="dataDisplay"></pre>
+    </div>
+
+    <script>
+        const eventSource = new EventSource('http://localhost:8384/data/gather/monitor/flux');
+        
+        eventSource.onmessage = function(event) {
+            const data = JSON.parse(event.data);
+            updateDisplay(data);
+        };
+
+        function updateDisplay(data) {
+            const displayElement = document.getElementById('dataDisplay');
+            const formattedJson = syntaxHighlight(JSON.stringify(data, null, 2));
+            displayElement.innerHTML = formattedJson;
+            displayElement.scrollTop = displayElement.scrollHeight;
+        }
+
+        function syntaxHighlight(json) {
+            return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, 
+            function(match) {
+                let cls = 'json-number';
+                if (/^"/.test(match)) {
+                    cls = /:$/.test(match) ? 'json-key' : 'json-string';
+                } else if (/true|false/.test(match)) {
+                    cls = 'json-boolean';
+                } else if (/null/.test(match)) {
+                    cls = 'json-null';
+                }
+                return '<span class="' + cls + '">' + match + '</span>';
+            });
+        }
+
+        eventSource.onerror = function() {
+            document.getElementById('dataDisplay').textContent = "连接中断，正在尝试重连...";
+        };
+    </script>
+</body>
+</html>
