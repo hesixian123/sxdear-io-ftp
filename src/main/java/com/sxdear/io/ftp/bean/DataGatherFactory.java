@@ -55,30 +55,37 @@ public class DataGatherFactory {
         log.warn("Data gather instance closed. gatherNode:{}, flow id:{}", gatherNode, gatherDevice);
     }
 
-    public static Map<String, Map<String, List<List<String>>>> queueFiles() {
+    public static Map<String, Map<String, Map<String, List<String>>>> queueFiles() {
         return dataGatherMap.entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
                         outerEntry -> outerEntry.getValue().entrySet().stream()
                                 .collect(Collectors.toMap(
                                         Map.Entry::getKey,
-                                        innerEntry -> List.of(
-                                                innerEntry.getValue().monitor().minorFiles(),
-                                                innerEntry.getValue().monitor().majorFiles(),
-                                                innerEntry.getValue().monitor().deadFiles()
+                                        innerEntry -> Map.of(
+                                                "minor", innerEntry.getValue().monitor().minorFiles(),
+                                                "major", innerEntry.getValue().monitor().majorFiles(),
+                                                "dead", innerEntry.getValue().monitor().deadFiles()
                                         )
                                 ))
                 ));
     }
 
-    public static Map<String, Map<String, Integer[]>> queueSize() {
+    public static Map<String, Map<String, Map<String, Integer>>> queueSize() {
         return dataGatherMap.entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
                         outerEntry -> outerEntry.getValue().entrySet().stream()
                                 .collect(Collectors.toMap(
                                         Map.Entry::getKey,
-                                        innerEntry -> innerEntry.getValue().monitor().queueSize()
+                                        innerEntry -> {
+                                            Integer[] queueSize = innerEntry.getValue().monitor().queueSize();
+                                            return Map.of(
+                                                    "minor", queueSize[0],
+                                                    "major", queueSize[1],
+                                                    "dead", queueSize[2]
+                                            );
+                                        }
                                 ))
                 ));
     }

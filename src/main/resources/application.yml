@@ -1,9 +1,14 @@
 server:
   port: 8384
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
 
 logging:
   level:
-    com.sxdear.io.ftp.*: debug
+    com.sxdear.io.ftp.*: INFO
 
 data:
   gather:
@@ -81,5 +86,5 @@ spring:
           retryAttempts: 3
           retryInterval: 1500
   
-
-
+  
+  
