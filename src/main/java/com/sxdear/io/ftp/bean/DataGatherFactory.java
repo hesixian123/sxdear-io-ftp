@@ -8,10 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -21,6 +18,12 @@ public class DataGatherFactory {
 
     private static ThreadPoolProperties threadPoolProperties;
     private static final Map<String, Map<String, DataGatherInstance>> dataGatherMap = new ConcurrentHashMap<>();
+
+    public DataGatherFactory() {
+        Runtime.getRuntime().addShutdownHook(new Thread(
+                () -> dataGatherMap.values().stream().map(Map::values).flatMap(Collection::stream).forEach(DataGatherInstance::close)
+        ));
+    }
 
     @Autowired
     public DataGatherFactory(ThreadPoolProperties threadPoolProperties) {

@@ -127,7 +127,7 @@ public class IMinioClient extends MinioAsyncClient {
     }
 
     private Boolean retryableValidateCompleteMultipartUploadAfter(long filesize, ObjectWriteResponse response, CommonUploadArgs args) {
-        return retryable(properties.getConnect().getRetries(), new RetryFunction<Boolean>() {
+        return Retryable.completableFutureRetryable(properties.getConnect().getRetries(), new Retryable.CompletableFutureRetryFunction<>() {
             @Override
             public boolean qualifier(CompletableFuture<Boolean> value) {
                 return Boolean.FALSE.equals(value.join());
@@ -143,24 +143,25 @@ public class IMinioClient extends MinioAsyncClient {
 
     public String multipartUpload(String path, InputStream inputStream, long filesize) {
         CommonUploadArgs args = CommonUploadArgs.builder().bucket(properties.getBucketName()).object(path).build();
-        String uploadId = retryable(properties.getConnect().getRetries(), new RetryFunction<>() {
+        String uploadId = Retryable.completableFutureRetryable(properties.getConnect().getRetries(), new Retryable.CompletableFutureRetryFunction<>() {
             @Override
             public boolean qualifier(CompletableFuture<String> value) {
-                String uploadId = value.handle(
-                        (result, exception) -> {
-                            if (Objects.nonNull(exception)) {
-                                if (exception.getCause() instanceof TimeoutException) {
-                                    log.warn("Get minio upload id timeout. file name = {}", args.object());
-                                } else {
-                                    log.error("Apply upload id failed. file name = {}", args.object(), exception);
-                                }
-                                return StringUtils.EMPTY;
+                value.exceptionally(
+                        exception -> {
+                            if (exception.getCause() instanceof TimeoutException) {
+                                log.warn("Get minio upload id timeout. file name = {}", args.object());
+                            } else {
+                                log.error("Apply upload id failed. file name = {}", args.object(), exception);
                             }
+                            return StringUtils.EMPTY;
+                        }
+                ).thenApply(
+                        result -> {
                             log.debug("UploadId -> {}", result);
                             return result;
                         }
-                ).join();
-                return StringUtils.isBlank(uploadId);
+                );
+                return StringUtils.isBlank(value.join());
             }
 
             @Override
