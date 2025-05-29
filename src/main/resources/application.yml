@@ -12,6 +12,8 @@ logging:
 
 data:
   gather:
+    monitor:
+      enabled: true
     thread-pool:
       minor:
         core: 1
@@ -47,6 +49,9 @@ data:
         read-timeout: PT30S
         write-timeout: PT30S
         retries: 5
+      request:
+        max-requests: 50
+        max-requests-per-host: 4
     ftp:
       expire-time-rate: 1.5
       read-timeout: PT120S

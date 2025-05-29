@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -28,13 +29,17 @@ public class Constants {
 
     public static final Integer DEFAULT_THREAD_POOL_SIZE = 1024;
 
-    public static final Integer SINGLE_THREADED = 1;
+    public static final Boolean DEFAULT_MONITOR_ENABLE = false;
+
+    public static final Duration DEFAULT_INACTIVE_DESTROY_TIME = Duration.ofMillis(2);
 
     public static final String FILE_COLLECT_JOB_HANDLER = "FILE_COLLECT_JOB_HANDLER";
 
-    public static final String SYNC_FILE_KEY = "data:gather:${productKey}:${deviceKey}:filename";
+    public static final String SYNC_FILE_KEY = "data:gather:${productKey}:${deviceKey}:${configId}:filename";
 
-    public static final DateTimeFormatter df = DateTimeFormatter.ofPattern("yyyyMMdd");
+    public static final DateTimeFormatter ymd = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    public static final DateTimeFormatter ymd_hms_CHN = DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH时mm分ss秒");
 
     public static final String DEFAULT_FTP_MINOR_MAJOR_THRESHOLD = "3MB";
 
@@ -46,7 +51,9 @@ public class Constants {
 
     public static final String DEFAULT_FTP_BUFFER_SIZE = "64KB";
 
-    public static final Integer DEFAULT_FTP_SING_POINT_CLIENT_COUNT = 100;
+    public static final Integer DEFAULT_FTP_ACTIVE_MODEL_MIN_PORT = 30000;
+
+    public static final Integer DEFAULT_FTP_ACTIVE_MODEL_MAX_PORT = 30000;
 
     public static final Integer DEFAULT_FTP_DEAD_RETRY = 3;
 
@@ -105,6 +112,14 @@ public class Constants {
     public static final Path LOCAL_TEMP_PATH;
 
     public static final Integer MONITOR_FINISHED_FILE_QUEUE_SIZE = 10;
+
+    public static final Duration DEFAULT_RETRYABLE_DELAY_TIME = Duration.ofMinutes(0);
+
+    public static final Duration DEFAULT_RETRYABLE_DELAY_MIN_TIME = Duration.ofMillis(0);
+
+    public static final Duration DEFAULT_RETRYABLE_DELAY_MAX_TIME = Duration.ofSeconds(60);
+
+    public static final Double DEFAULT_RETRYABLE_DELAY_TIME_RATE = 1.0;
 
     public static class ThreadConstants {
 

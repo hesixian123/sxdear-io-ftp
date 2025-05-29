@@ -66,7 +66,8 @@ Content-Type: application/json
     "port": 21,
     "username": "hsx",
     "password": "123456Hsx.",
-    "encoding": "UTF-8"
+    "encoding": "UTF-8",
+    "connectMode": "PASV"
   },
   "jobParam": {
     "deviceId": 1,

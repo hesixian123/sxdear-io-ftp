@@ -30,7 +30,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.util.function.Supplier;
 
 @Slf4j
 @Component
@@ -156,8 +155,7 @@ public class IFTPClientContext {
         client.login(clientProperties.getUsername(), clientProperties.getPassword());
 
         client.setControlEncoding(clientProperties.getEncoding());
-        client.enterLocalPassiveMode();
-//        client.enterLocalActiveMode();
+        clientProperties.getConnectMode().switching(client);
         client.setFileType(FTP.BINARY_FILE_TYPE);
         client.setRemoteVerificationEnabled(true);
         client.setKeepAlive(true);
@@ -213,15 +211,9 @@ public class IFTPClientContext {
     public static void ftpClientPoolFunction(FtpClientProperties properties, IOFunction function) {
         GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolStream(properties);
         try {
-            IFTPClient client = Retryable.completableFutureRetryable(2, new Retryable.CompletableFutureRetryFunction<>() {
-                @Override
-                public boolean qualifier(CompletableFuture<IFTPClient> value) {
-                    return Objects.isNull(value.join());
-                }
-
-                @Override
-                public CompletableFuture<IFTPClient> retry() {
-                    return CompletableFuture.supplyAsync(() -> {
+            IFTPClient client = Retryable.retryableCompletableFuture(2,
+                    value -> Objects.isNull(value.join()),
+                    () -> CompletableFuture.supplyAsync(() -> {
                         try {
                             return clientPool.borrowObject();
                         } catch (NoSuchElementException e) {
@@ -232,9 +224,8 @@ public class IFTPClientContext {
                             throw new IFTPException("Get FTP client failed.", e);
                         }
                         return null;
-                    });
-                }
-            });
+                    })
+            );
             if (Objects.nonNull(client)) {
                 clientPool.use(client);
                 doFtpClientPoolFunction(function, client, clientPool);

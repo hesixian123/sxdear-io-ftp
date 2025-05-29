@@ -1,8 +1,9 @@
 package com.sxdear.io.ftp.bean;
 
-import com.sun.management.OperatingSystemMXBean;
+import com.sxdear.io.ftp.config.DataGatherMonitorProperties;
 import com.sxdear.io.ftp.constants.Constants;
 import com.sxdear.io.ftp.exceptions.IFTPException;
+import com.sxdear.io.ftp.utils.DateTimeFormatUtils;
 import com.sxdear.io.ftp.utils.FileUtils;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -14,9 +15,11 @@ import org.springframework.stereotype.Component;
 
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -25,6 +28,19 @@ import java.util.stream.Stream;
 public class DataGatherMonitor {
 
     private static List<ThreadPoolExecutor> threadPools;
+    private static LocalDateTime startupTime;
+
+    public static DataGatherMonitorProperties monitorProperties;
+
+    public DataGatherMonitor(DataGatherMonitorProperties monitorProperties) {
+        synchronized (DataGatherMonitor.class) {
+            DataGatherMonitor.monitorProperties = monitorProperties;
+            DataGatherMonitor.startupTime = LocalDateTime.ofInstant(
+                    Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()),
+                    ZoneId.systemDefault()
+            );
+        }
+    }
 
     @Autowired
     public void setThreadPools(List<ThreadPoolExecutor> threadPools) {
@@ -38,10 +54,6 @@ public class DataGatherMonitor {
                 Map.Entry::getKey,
                 entry -> entry.getValue().listAllObjects().stream().collect(Collectors.groupingBy(DataGatherMonitor::getClientState, Collectors.counting()))
         ));
-    }
-
-    private static Map<PooledObjectState, Long> minioClientMonitor() {
-        return IMinioClientContext.getMinioClientPools().listAllObjects().stream().collect(Collectors.groupingBy(DataGatherMonitor::getClientState, Collectors.counting()));
     }
 
     private static List<ThreadPoolInfo> threadPoolMonitor() {
@@ -122,9 +134,11 @@ public class DataGatherMonitor {
     }
 
     public static GatherMonitorInfo gatherMonitor() {
-        return new GatherMonitorInfo()
+        return monitorProperties.getEnabled() ? new GatherMonitorInfo()
                 .system(
                         Map.of(
+                                "startup time", startupTime.format(Constants.ymd_hms_CHN),
+                                "running time", DateTimeFormatUtils.formatRunningTime(startupTime, LocalDateTime.now()),
                                 "os name", System.getProperty("os.name"),
                                 "java version", System.getProperty("java.version"),
                                 "available processors", String.format("%sC", Runtime.getRuntime().availableProcessors()),
@@ -138,12 +152,18 @@ public class DataGatherMonitor {
                 .client(
                         Map.of(
                                 "ftp client", ftpClientMonitor(),
-                                "minio client", minioClientMonitor(),
                                 "thread pools", threadPoolMonitor()
                         )
                 ).gatherInfo(
                         merge(
                                 Stream.of(
+                                        convertAndTag("instance time", merge(
+                                                    Stream.of(
+                                                            convertAndTag("startup time", MonitorDateGatherInstance.getMonitorStartupTime()),
+                                                            convertAndTag("last active time", MonitorDateGatherInstance.getMonitorLastActiveTime())
+                                                    )
+                                                )
+                                        ),
                                         convertAndTag("waiting files", merge(
                                                     Stream.of(
                                                             convertAndTag("files", MonitorDateGatherInstance.getMonitorQueueFiles()),
@@ -155,10 +175,10 @@ public class DataGatherMonitor {
                                         convertAndTag("finished files", MonitorGatherFinishFiles.getFinishedFiles())
                                 )
                         )
-                );
+                ) : new GatherMonitorInfo();
     }
 
-    public static <T> Map<String, Map<String, Map<String, Object>>> merge(Stream<Map<String, Map<String, Map<String, Object>>>> gatherInfoStream) {
+    public static Map<String, Map<String, Map<String, Object>>> merge(Stream<Map<String, Map<String, Map<String, Object>>>> gatherInfoStream) {
         return gatherInfoStream.flatMap(map -> map.entrySet().stream())
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
@@ -191,6 +211,18 @@ public class DataGatherMonitor {
                 )) : new HashMap<>();
     }
 
+    public static void removeByGatherNode(String gatherNode) {
+        MonitorDateGatherInstance.removeByGatherNode(gatherNode);
+        MonitorGatheringFiles.removeByGatherNode(gatherNode);
+        MonitorGatherFinishFiles.removeByGatherNode(gatherNode);
+    }
+
+    public static void removeByGatherDevice(String gatherNode, String gatherDevice) {
+        MonitorDateGatherInstance.removeByGatherDevice(gatherNode, gatherDevice);
+        MonitorGatheringFiles.removeByGatherDevice(gatherNode, gatherDevice);
+        MonitorGatherFinishFiles.removeByGatherDevice(gatherNode, gatherDevice);
+    }
+
     public static class MonitorGatheringFiles {
 
         private MonitorGatheringFiles() {}
@@ -205,17 +237,19 @@ public class DataGatherMonitor {
                     .ifPresent(set -> set.remove(filename));
         }
 
-        public static void removeMonitorByGatherDevice(String gatherNode, String gatherDevice) {
+        public static void removeByGatherDevice(String gatherNode, String gatherDevice) {
             Optional.of(monitorGatheringFiles)
                     .map(m1 -> m1.get(gatherNode))
                     .ifPresent(m2 -> m2.remove(gatherDevice));
         }
 
         public static void addMonitorFile(String gatherNode, String gatherDevice, String filename) {
-            monitorGatheringFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>()).computeIfAbsent(gatherDevice, f -> new CopyOnWriteArrayList<>()).add(filename);
+            if (monitorProperties.getEnabled()) {
+                monitorGatheringFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>()).computeIfAbsent(gatherDevice, f -> new CopyOnWriteArrayList<>()).add(filename);
+            }
         }
 
-        public static void removeMonitorByGatherNode(String gatherNode) {
+        public static void removeByGatherNode(String gatherNode) {
             monitorGatheringFiles.remove(gatherNode);
         }
 
@@ -237,6 +271,14 @@ public class DataGatherMonitor {
             return DataGatherFactory.queueFiles();
         }
 
+        public static Map<String, Map<String, Map<String, String>>> getMonitorStartupTime() {
+            return DataGatherFactory.startupTime();
+        }
+
+        public static Map<String, Map<String, Map<String, String>>> getMonitorLastActiveTime() {
+            return DataGatherFactory.lastActiveTime();
+        }
+
         public static Map<String, Map<String, Map<String, Integer>>> getMonitorQueueSize() {
             return DataGatherFactory.queueSize();
         }
@@ -248,10 +290,22 @@ public class DataGatherMonitor {
 
         private static final Map<String, Map<String, BlockingQueueWithDiscard>> monitorFinishedFiles = new ConcurrentHashMap<>();
 
+        public static void removeByGatherNode(String gatherNode) {
+            monitorFinishedFiles.remove(gatherNode);
+        }
+
+        public static void removeByGatherDevice(String gatherNode, String gatherDevice) {
+            Optional.of(monitorFinishedFiles)
+                    .map(m1 -> m1.get(gatherNode))
+                    .ifPresent(m2 -> m2.remove(gatherDevice));
+        }
+
         public static void addMonitorFile(String gatherNode, String gatherDevice, String filename) {
-            monitorFinishedFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>())
-                    .computeIfAbsent(gatherDevice, f -> new BlockingQueueWithDiscard(Constants.MONITOR_FINISHED_FILE_QUEUE_SIZE))
-                    .add(filename);
+            if (monitorProperties.getEnabled()) {
+                monitorFinishedFiles.computeIfAbsent(gatherNode, k -> new ConcurrentHashMap<>())
+                        .computeIfAbsent(gatherDevice, f -> new BlockingQueueWithDiscard(Constants.MONITOR_FINISHED_FILE_QUEUE_SIZE))
+                        .add(filename);
+            }
         }
 
         public static Map<String, Map<String, Map<String, Object>>> getFinishedFiles() {
@@ -268,6 +322,8 @@ public class DataGatherMonitor {
                                     ))
                     ));
         }
+
+
     }
 
     public static class BlockingQueueWithDiscard {
