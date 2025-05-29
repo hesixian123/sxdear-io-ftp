@@ -31,7 +31,7 @@ public class Constants {
 
     public static final Boolean DEFAULT_MONITOR_ENABLE = false;
 
-    public static final Duration DEFAULT_INACTIVE_DESTROY_TIME = Duration.ofMinutes(2);
+    public static final Duration DEFAULT_INACTIVE_DESTROY_TIME = Duration.ofMillis(2);
 
     public static final String FILE_COLLECT_JOB_HANDLER = "FILE_COLLECT_JOB_HANDLER";
 

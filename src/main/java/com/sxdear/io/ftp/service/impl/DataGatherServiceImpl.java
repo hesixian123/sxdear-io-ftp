@@ -5,7 +5,6 @@ import com.sxdear.io.ftp.bean.*;
 import com.sxdear.io.ftp.config.*;
 import com.sxdear.io.ftp.constants.Constants;
 import com.sxdear.io.ftp.enums.DuplicateFilePolicy;
-import com.sxdear.io.ftp.enums.SystemType;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
@@ -66,20 +65,20 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
 
     private void doDataGather(DataGatherProperties dataGatherProperties, FtpClientProperties ftpClientProperties, DataGatherJobParam jobParam, String gatherNode, String gatherDevice) {
         LocalDateTime now = LocalDateTime.now();
+        String filenameKey = formatKey(jobParam.getProductKey(), jobParam.getDeviceKey());
+        String scannerFilePath = FileUtils.formatPath(dataGatherProperties.getPath(), now);
+
+        Long period = switch (dataGatherProperties.getScheduleType()) {
+            case NORMAL -> computeNormalPeriod(dataGatherProperties.getFrequency().getTime(), dataGatherProperties.getFrequency().getUnit(), now);
+            case PROFESSIONAL -> computeProfessionalPeriod(dataGatherProperties.getFrequency().getCron(), now);
+        };
+
         IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
                 ftpClient -> {
-                    String filenameKey = formatKey(jobParam.getProductKey(), jobParam.getDeviceKey());
-                    String scannerFilePath = FileUtils.formatPath(dataGatherProperties.getPath(), now);
-
-                    Long period = switch (dataGatherProperties.getScheduleType()) {
-                        case NORMAL -> computeNormalPeriod(dataGatherProperties.getFrequency().getTime(), dataGatherProperties.getFrequency().getUnit(), now);
-                        case PROFESSIONAL -> computeProfessionalPeriod(dataGatherProperties.getFrequency().getCron(), now);
-                    };
-
-                    ftpClient.changeAbsolutePath(FileUtils.pathTransform(Path.of(scannerFilePath), ftpClient.getHostType()));
+                    ftpClient.changeAbsolutePath(scannerFilePath);
                     Set<String> cacheFilenames = stringRedisTemplate.opsForSet().members(filenameKey);
                     List<FTPFile> files = filterFileInterceptor(ftpClient, scannerFilePath, dataGatherProperties, cacheFilenames);
-                    log.info("[{}] -> file size = {}", gatherDevice, files.size());
+
                     for (FTPFile file : files) {
                         boolean isGathers = CollectionUtils.isNotEmpty(cacheFilenames) ? cacheFilenames.contains(file.getName()) : Boolean.FALSE; // 是否已采集过
                         boolean isRenamePolicy = Objects.equals(dataGatherProperties.getDuplicateFilePolicy(), DuplicateFilePolicy.RENAME);
@@ -88,12 +87,11 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                 DataGatherFactory.GatherPolicy.MAJOR :
                                 DataGatherFactory.GatherPolicy.MINOR;
 
-                        String downloadPath = FileUtils.pathTransform(
-                                Path.of(scannerFilePath, file.getName()),
-                                ftpClient.getHostType()
+                        String downloadPath = FileUtils.pathToLinux(
+                                Path.of(scannerFilePath, file.getName())
                         );
 
-                        String uploadPath = FileUtils.pathTransform(
+                        String uploadPath = FileUtils.pathToLinux(
                                 Path.of(
                                         iMinioProperties.getBasePath(),
                                         LocalDate.now().format(Constants.ymd),
@@ -102,8 +100,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                         isRenamePolicy && isGathers ?
                                                 rename(file.getName(), now) :
                                                 file.getName()
-                                ),
-                                SystemType.UNIX_LINUX
+                                )
                         );
                         log.debug("[{}] -> gather policy = {}, download path = {}, upload path = {}, size = {}mb", gatherDevice, gatherPolicy, downloadPath, uploadPath, FileUtils.bytesToMB(file.getSize()));
                         gatherFile(
@@ -115,8 +112,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                 file,
                                 gatherNode,
                                 gatherDevice,
-                                scannerFilePath,
-                                ftpClient.getHostType()
+                                scannerFilePath
                         );
                     }
 
@@ -141,15 +137,14 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
             FTPFile file,
             String gatherNode,
             String gatherDevice,
-            String path,
-            SystemType systemType
+            String path
             ) {
         JobInfo jobInfo = buildJobInfo(ftpClientProperties, downloadPath, uploadPath, file, gatherDevice);
         gatherPolicy.submit(ftpClientProperties, jobInfo);
         jobInfo.getFuture().thenAccept(
                 syncFileInfo -> {
                     log.debug("[{}] -> Origin file process. policy = {}, file = {}", gatherDevice, dataGatherProperties.getOriginFilePolicy(), file.getName());
-                    originFileProcess(dataGatherProperties, downloadPath, file, gatherDevice, path, syncFileInfo, systemType);
+                    originFileProcess(dataGatherProperties, downloadPath, file, gatherDevice, path, syncFileInfo);
                     clearTempFile(gatherDevice, path, syncFileInfo);
                     log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
                     AsyncExecutorHandler.execute(
@@ -174,18 +169,10 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
         }
     }
 
-    private static void originFileProcess(
-            DataGatherProperties dataGatherProperties,
-            String downloadPath,
-            FTPFile file,
-            String gatherDevice,
-            String path,
-            SyncFileInfoGather syncFileInfo,
-            SystemType systemType
-    ) {
+    private static void originFileProcess(DataGatherProperties dataGatherProperties, String downloadPath, FTPFile file, String gatherDevice, String path, SyncFileInfoGather syncFileInfo) {
         Path backPath = Path.of(path, dataGatherProperties.getBackFilePath(), file.getName());
-        String targetPath = FileUtils.pathTransform(backPath, systemType);
-        String parentPath = FileUtils.pathTransform(backPath.getParent(), systemType);
+        String targetPath = FileUtils.pathToLinux(backPath);
+        String parentPath = FileUtils.pathToLinux(backPath.getParent());
         syncFileInfo.getFtpClient().changeAbsolutePath(parentPath);
         switch (dataGatherProperties.getOriginFilePolicy()) {
             case COPY -> {

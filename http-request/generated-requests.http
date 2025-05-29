@@ -57,7 +57,7 @@ Content-Type: application/json
     "path": "/home/2025/05/20/20250520",
     "filenameRegexes": ["*"],
     "duplicateFilePolicy": "RENAME",
-    "originFilePolicy": "MOVE",
+    "originFilePolicy": "NONE",
     "backFilePath": "/back"
   },
   "ftpClientProperties": {
@@ -65,9 +65,9 @@ Content-Type: application/json
     "address": "43.139.38.23",
     "port": 21,
     "username": "hsx",
-    "password": "asdfZXCV1234..",
+    "password": "123456Hsx.",
     "encoding": "UTF-8",
-    "connectMode": "ACTV"
+    "connectMode": "PASV"
   },
   "jobParam": {
     "deviceId": 1,

@@ -162,7 +162,8 @@ public class IFTPClientContext {
         client.setSoTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));
         client.setControlKeepAliveTimeout(Duration.ofSeconds(60));
         client.setControlKeepAliveReplyTimeout(Duration.ofSeconds(5));
-        client.setActivePortRange(ftpProperties.getActiveMode().getMinPort(), ftpProperties.getActiveMode().getMaxPort());
+        client.setActivePortRange(30000, 35000);
+        client.setActiveExternalIPAddress("127.0.0.1");
 
         client.addProtocolCommandListener(
                 new ProtocolCommandListener() {
@@ -199,14 +200,9 @@ public class IFTPClientContext {
     public static <T> T ftpClientPoolStream(FtpClientProperties properties, IOStream<T> stream) {
         GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolStream(properties);
         try {
-            IFTPClient client = borrowClient(clientPool);
-            if (Objects.nonNull(client)) {
-                clientPool.use(client);
-                client.setHostType();
-                return doFtpClientPoolStream(stream, client, clientPool);
-            } else {
-                throw new IFTPException("No FTP connection was obtained.");
-            }
+            IFTPClient client = clientPool.borrowObject();
+            clientPool.use(client);
+            return doFtpClientPoolStream(stream, client, clientPool);
         } catch (Exception e) {
             throw new IFTPException(e);
         }
@@ -215,10 +211,23 @@ public class IFTPClientContext {
     public static void ftpClientPoolFunction(FtpClientProperties properties, IOFunction function) {
         GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolStream(properties);
         try {
-            IFTPClient client = borrowClient(clientPool);
+            IFTPClient client = Retryable.retryableCompletableFuture(2,
+                    value -> Objects.isNull(value.join()),
+                    () -> CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return clientPool.borrowObject();
+                        } catch (NoSuchElementException e) {
+                            log.warn("Get FTP client object timeout. config timeout = {}s", objectPoolProperties.getMaxWait().toSecondsPart());
+                        } catch (SocketTimeoutException e) {
+                            log.warn("FTP client connect timeout. config timeout = {}s", ftpProperties.getConnectTimeout().toSecondsPart());
+                        } catch (Exception e) {
+                            throw new IFTPException("Get FTP client failed.", e);
+                        }
+                        return null;
+                    })
+            );
             if (Objects.nonNull(client)) {
                 clientPool.use(client);
-                client.setHostType();
                 doFtpClientPoolFunction(function, client, clientPool);
             } else {
                 throw new IFTPException("No FTP connection was obtained.");
@@ -226,24 +235,6 @@ public class IFTPClientContext {
         } catch (Exception e) {
             throw new IFTPException(e);
         }
-    }
-
-    private static IFTPClient borrowClient(GenericObjectPool<IFTPClient> clientPool) {
-        return Retryable.retryableCompletableFuture(2, Duration.ofSeconds(5), 1.5,
-                value -> Objects.isNull(value.join()),
-                () -> CompletableFuture.supplyAsync(() -> {
-                    try {
-                        return clientPool.borrowObject();
-                    } catch (NoSuchElementException e) {
-                        log.warn("Get FTP client object timeout. config timeout = {}s", objectPoolProperties.getMaxWait().toSecondsPart());
-                    } catch (SocketTimeoutException e) {
-                        log.warn("FTP client connect timeout. config timeout = {}s", ftpProperties.getConnectTimeout().toSecondsPart());
-                    } catch (Exception e) {
-                        log.error("FTP client connect error", e);
-                    }
-                    return null;
-                })
-        );
     }
 
     private static <T> T doFtpClientPoolStream(IOStream<T> stream, IFTPClient client, GenericObjectPool<IFTPClient> clientPool) throws Exception {
