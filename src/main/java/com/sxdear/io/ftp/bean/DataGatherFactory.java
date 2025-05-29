@@ -153,7 +153,8 @@ public class DataGatherFactory implements InitializingBean {
                         instanceMapping.values().removeIf(
                                 instance -> {
                                     long inactive = Duration.ofMillis(System.currentTimeMillis() - instance.monitor().lastActiveTime()).toSeconds();
-                                    if (Boolean.FALSE.equals(instance.active()) && inactive > Constants.DEFAULT_INACTIVE_DESTROY_TIME.toSeconds()) {
+                                    boolean isInactiveWindow = inactive < instance.period() * 0.75 && inactive > Constants.DEFAULT_INACTIVE_DESTROY_TIME.toSeconds();
+                                    if (Boolean.FALSE.equals(instance.active()) && isInactiveWindow) {
                                         instance.destroy();
                                         log.info("Data gather instance already destroyed. gather instance = {}", instance.gatherDevice());
                                         DataGatherMonitor.removeByGatherDevice(instance.gatherNode(), instance.gatherDevice());
