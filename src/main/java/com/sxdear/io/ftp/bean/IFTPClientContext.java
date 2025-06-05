@@ -162,7 +162,7 @@ public class IFTPClientContext {
         client.setSoTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));
         client.setControlKeepAliveTimeout(Duration.ofSeconds(60));
         client.setControlKeepAliveReplyTimeout(Duration.ofSeconds(5));
-        client.setActivePortRange(30000, 35000);
+        client.setActivePortRange(ftpProperties.getActiveMode().getMinPort(), ftpProperties.getActiveMode().getMaxPort());
         client.setActiveExternalIPAddress("127.0.0.1");
 
         client.addProtocolCommandListener(
@@ -211,7 +211,7 @@ public class IFTPClientContext {
     public static void ftpClientPoolFunction(FtpClientProperties properties, IOFunction function) {
         GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolStream(properties);
         try {
-            IFTPClient client = Retryable.retryableCompletableFuture(2,
+            IFTPClient client = Retryable.retryableCompletableFuture(2, Duration.ofSeconds(5), 1.5,
                     value -> Objects.isNull(value.join()),
                     () -> CompletableFuture.supplyAsync(() -> {
                         try {
@@ -221,7 +221,7 @@ public class IFTPClientContext {
                         } catch (SocketTimeoutException e) {
                             log.warn("FTP client connect timeout. config timeout = {}s", ftpProperties.getConnectTimeout().toSecondsPart());
                         } catch (Exception e) {
-                            throw new IFTPException("Get FTP client failed.", e);
+                            log.error("FTP client connect error", e);
                         }
                         return null;
                     })
