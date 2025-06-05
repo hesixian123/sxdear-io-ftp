@@ -25,6 +25,7 @@ public class IFTPProperties {
     private Integer deadRetry;
     private Integer threadMaxCount;
     private Part part;
+    private ActiveMode activeMode;
 
     public Double getExpireTimeRate() {
         if (Objects.isNull(expireTimeRate)) {
@@ -98,6 +99,22 @@ public class IFTPProperties {
             return Objects.isNull(retryMaxCount) ?
                     Constants.DEFAULT_FTP_RETRY_MAX_COUNT :
                     Math.max(retryMaxCount, Constants.DEFAULT_FTP_RETRY_MAX_COUNT);
+        }
+    }
+
+    @Setter
+    public static class ActiveMode {
+
+        private Integer minPort;
+
+        private Integer maxPort;
+
+        public Integer getMinPort() {
+            return Objects.isNull(minPort) ? Constants.DEFAULT_FTP_ACTIVE_MODEL_MIN_PORT : minPort;
+        }
+
+        public Integer getMaxPort() {
+            return Objects.isNull(maxPort) ? Constants.DEFAULT_FTP_ACTIVE_MODEL_MAX_PORT : maxPort;
         }
     }
 }
