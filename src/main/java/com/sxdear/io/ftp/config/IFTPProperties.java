@@ -63,6 +63,10 @@ public class IFTPProperties {
         return Objects.isNull(part) ? new Part() : part;
     }
 
+    public ActiveMode getActiveMode() {
+        return Objects.isNull(activeMode) ? new ActiveMode() : activeMode;
+    }
+
     public Integer getDeadRetry() {
         return Objects.isNull(deadRetry) ?
                 Constants.DEFAULT_FTP_DEAD_RETRY :
