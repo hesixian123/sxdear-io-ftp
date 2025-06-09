@@ -20,11 +20,16 @@ public class Retryable {
 
     public static <T> T retryable(Integer retries, Duration delay, Double rate, Function<T, Boolean> qualifier, Supplier<T> retry) {
         T value;
+        boolean shouldRetry;
         do {
             value = retry.get();
-            retries--;
-            delayWaite((delay = Duration.ofMillis(computeDelayTime(delay, rate))).toMillis());
-        } while (qualifier.apply(value) && retries > 0);
+            shouldRetry = qualifier.apply(value);
+            if (shouldRetry) {
+                delay = Duration.ofMillis(computeDelayTime(delay, rate));
+                delayWaite(delay.toMillis());
+                retries--;
+            }
+        } while (shouldRetry && retries > 0);
         return value;
     }
 
@@ -38,10 +43,15 @@ public class Retryable {
 
     public static <T> T retryableCompletableFuture(Integer retries, Duration delay, Double rate, Function<CompletableFuture<T>, Boolean> qualifier, Supplier<CompletableFuture<T>> retry) {
         CompletableFuture<T> valueFuture;
+        boolean shouldRetry;
         do {
             valueFuture = retry.get();
-            retries--;
-            delayWaite((delay = Duration.ofMillis(computeDelayTime(delay, rate))).toMillis());
+            shouldRetry = qualifier.apply(valueFuture);
+            if (shouldRetry) {
+                delay = Duration.ofMillis(computeDelayTime(delay, rate));
+                retries--;
+                delayWaite((delay = Duration.ofMillis(computeDelayTime(delay, rate))).toMillis());
+            }
         } while (qualifier.apply(valueFuture) && retries > 0);
         return valueFuture.join();
     }
