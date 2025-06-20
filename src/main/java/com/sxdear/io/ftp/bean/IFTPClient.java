@@ -1,6 +1,7 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.config.FtpClientProperties;
+import com.sxdear.io.ftp.enums.SystemType;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
@@ -35,6 +36,14 @@ public class IFTPClient extends FTPClient {
     private final FtpClientProperties properties;
     private final Object globalLock = new Object();
 
+    public SystemType getHostType() {
+        try {
+            return SystemType.checkFTPSystemType(this.getSystemType());
+        } catch (IOException e) {
+            throw new IFTPException(e);
+        }
+    }
+
     public IFTPClient(FtpClientProperties properties, ThreadPoolExecutor filePartThreadPool, ThreadPoolExecutor completableFutureThreadPool) {
         this.properties = properties;
         this.filePartThreadPool = filePartThreadPool;
@@ -68,7 +77,7 @@ public class IFTPClient extends FTPClient {
         try {
             boolean isChangeOrigin = this.changeWorkingDirectory(originDir);
             if (isChangeOrigin) {
-                String[] dirs = targetDir.split("/");
+                String[] dirs = targetDir.split(this.getHostType().getSeparator());
                 for (String dir : dirs) {
                     if (StringUtils.isNotBlank(dir)) {
                         if (!this.changeWorkingDirectory(encodePath(dir))) {
@@ -89,7 +98,7 @@ public class IFTPClient extends FTPClient {
     }
 
     public void changeAbsolutePath(String targetDir) {
-        changeRelativePath("/", targetDir);
+        changeRelativePath(this.getHostType().getSeparator(), targetDir);
     }
 
     public CompletableFuture<Boolean> downloadFile(String downloadPath, OutputStream outputStream) {
