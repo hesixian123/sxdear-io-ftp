@@ -171,9 +171,7 @@ public class DataGatherFactory implements InitializingBean {
 
     public interface PutJob {
 
-        default void submit(FtpClientProperties properties, JobInfo jobInfo) {
-            log.debug("[{}] -> Gather job already submitted. file name = {}", jobInfo.getGatherDevice(), jobInfo.getFile().getName());
-        }
+        void submit(FtpClientProperties properties, JobInfo jobInfo);
     }
 
     public enum GatherPolicy implements PutJob {
@@ -181,41 +179,28 @@ public class DataGatherFactory implements InitializingBean {
         MINOR {
             @Override
             public void submit(FtpClientProperties properties, JobInfo jobInfo) {
-                doSubmit(properties, jobInfo, this,
-                        dataGatherInstance -> {
-                            dataGatherInstance.executeMinorJob();
-                            super.submit(properties, jobInfo);
-                        }
-                );
-
+                doSubmit(properties, jobInfo, this);
             }
         },
 
         MAJOR {
             @Override
             public void submit(FtpClientProperties properties, JobInfo jobInfo) {
-                doSubmit(properties, jobInfo, this,
-                        dataGatherInstance -> {
-                            dataGatherInstance.executeMajorJob();
-                            super.submit(properties, jobInfo);
-                        }
-                );
+                doSubmit(properties, jobInfo, this);
             }
 
         };
 
-        protected void doSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy, SubmitFunction function) {
+        protected void doSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy) {
             DataGatherInstance dataGatherInstance = DataGatherFactory.getDataGather(properties, jobInfo);
-            instanceSubmit(properties, jobInfo, policy, function, dataGatherInstance);
+            instanceSubmit(properties, jobInfo, policy, dataGatherInstance);
         }
 
-        private void instanceSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy, SubmitFunction function, DataGatherInstance dataGatherInstance) {
+        private void instanceSubmit(FtpClientProperties properties, JobInfo jobInfo, GatherPolicy policy, DataGatherInstance dataGatherInstance) {
             if (Objects.nonNull(dataGatherInstance)) {
                 if (dataGatherInstance.enabled()) {
-                    boolean isSubmit = dataGatherInstance.submit(jobInfo, policy);
-                    if (isSubmit) {
-                        function.submit(dataGatherInstance);
-                    }
+                    dataGatherInstance.submit(jobInfo, policy);
+                    log.debug("[{}] -> Gather job already submitted. file name = {}", jobInfo.getGatherDevice(), jobInfo.getFile().getName());
                 } else {
                     log.warn("Data gather instance already destroy. data gather instance = {}", jobInfo.getGatherDevice());
                     DataGatherInstance instance = Retryable.retryableCompletableFuture(5, Duration.ofMillis(100), 1.5, Objects::nonNull,
@@ -225,17 +210,13 @@ public class DataGatherFactory implements InitializingBean {
                     );
                     if (Objects.nonNull(instance)) {
                         log.info("Data gather instance already recreated. data gather instance = {}", jobInfo.getGatherDevice());
-                        instanceSubmit(properties, jobInfo, policy, function, instance);
+                        instanceSubmit(properties, jobInfo, policy, instance);
                     } else {
                         throw new RuntimeException("Data gather instance not created. data gather instance = " + jobInfo.getGatherDevice());
                     }
                 }
 
             }
-        }
-
-        protected interface SubmitFunction {
-            void submit(DataGatherInstance dataGatherInstance);
         }
     }
 }

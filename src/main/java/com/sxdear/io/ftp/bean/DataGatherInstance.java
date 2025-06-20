@@ -1,11 +1,13 @@
 package com.sxdear.io.ftp.bean;
 
+import com.alibaba.fastjson.JSON;
 import com.sxdear.io.ftp.config.FtpClientProperties;
 import com.sxdear.io.ftp.config.JobInfo;
 import com.sxdear.io.ftp.config.SyncFileInfoGather;
 import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -15,11 +17,10 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -38,17 +39,14 @@ public class DataGatherInstance implements DisposableBean {
 
     private final Map<String, Integer> deadJobRetryTable = new ConcurrentHashMap<>();
 
-    private final ConcurrentLinkedQueue<JobInfo> deadLetterQueue = new ConcurrentLinkedQueue<>();
-    private final ConcurrentLinkedQueue<JobInfo> minorQueue = new ConcurrentLinkedQueue<>();
-    private final ConcurrentLinkedQueue<JobInfo> majorQueue = new ConcurrentLinkedQueue<>();
     private final Monitor monitor;
     private String gatherNode;
     private String gatherDevice;
     private Long period;
 
-    private ThreadPoolExecutor majorFileGatherThreadPool;
-    private ThreadPoolExecutor minorFileGatherThreadPool;
-    private ThreadPoolExecutor deadLetterFileGatherThreadPool;
+    private LinearControlActuator<JobInfo> majorFileGatherActuator;
+    private SemaphoreControlActuator<JobInfo> minorFileGatherActuator;
+    private LinearControlActuator<JobInfo> deadLetterFileGatherActuator;
 
     public DataGatherInstance(ThreadPoolProperties threadPoolProperties, IMinioClient minioClient) {
         this.enabled = new AtomicBoolean(true);
@@ -84,15 +82,13 @@ public class DataGatherInstance implements DisposableBean {
         return active.get() > 0;
     }
 
-    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
-        boolean isSubmit = switch (gatherPolicy) {
-            case MINOR -> minorQueue.offer(jobInfo);
-            case MAJOR -> majorQueue.offer(jobInfo);
-        };
-        if (isSubmit) {
-            active.getAndIncrement();
+    public synchronized void submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
+        switch (gatherPolicy) {
+            case MINOR -> minorFileGatherActuator.add(jobInfo);
+            case MAJOR -> majorFileGatherActuator.add(jobInfo);
         }
-        return isSubmit;
+        monitor.refreshActiveTime();
+        active.getAndIncrement();
     }
 
     public Monitor monitor() {
@@ -104,44 +100,32 @@ public class DataGatherInstance implements DisposableBean {
         log.info("[{}] -> Data gather instance is about to be destroyed.", gatherDevice);
         enabled.set(false);
         deadJobRetryTable.clear();
-        deadLetterQueue.clear();
-        minorQueue.clear();
-        majorQueue.clear();
-        majorFileGatherThreadPool.shutdown();
-        minorFileGatherThreadPool.shutdown();
-        deadLetterFileGatherThreadPool.shutdown();
+        majorFileGatherActuator.stop();
+        minorFileGatherActuator.stop();
+        deadLetterFileGatherActuator.stop();
     }
 
     public DataGatherInstance initialize(String gatherNode, String gatherDevice, Long period) {
         this.gatherNode = gatherNode;
         this.gatherDevice = gatherDevice;
         this.period = period;
-        ThreadPoolProperties.ThreadInfo minor = threadPoolProperties.getMinor();
-        ThreadPoolProperties.ThreadInfo major = threadPoolProperties.getMajor();
-        ThreadPoolProperties.ThreadInfo dead = threadPoolProperties.getDead();
-        this.minorFileGatherThreadPool = new ThreadPoolExecutor(minor.getCore(),
-                minor.getMax(),
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(minor.getSize()),
-                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "minor-thread")),
-                new ThreadPoolExecutor.CallerRunsPolicy()
+        this.minorFileGatherActuator = new SemaphoreControlActuator<>(
+                threadPoolProperties.getMinor().getCore(),
+                String.format("%s-%s", gatherDevice, "minor-thread"),
+                this::minorFileGather
         );
-        this.majorFileGatherThreadPool = new ThreadPoolExecutor(major.getCore(),
-                major.getMax(),
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(major.getSize()),
-                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "major-thread")),
-                new ThreadPoolExecutor.CallerRunsPolicy()
+        this.majorFileGatherActuator = new LinearControlActuator<>(
+                String.format("%s-%s", gatherDevice, "major-thread"),
+                this::majorFileGather
         );
-        this.deadLetterFileGatherThreadPool = new ThreadPoolExecutor(dead.getCore(),
-                dead.getMax(),
-                30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(dead.getMax()),
-                new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "dead-thread")),
-                new ThreadPoolExecutor.CallerRunsPolicy()
+        this.deadLetterFileGatherActuator = new LinearControlActuator<>(
+                String.format("%s-%s", gatherDevice, "dead-thread"),
+                this::deadFileGather
         );
         return this;
     }
+
+
 
     public class Monitor {
 
@@ -158,19 +142,23 @@ public class DataGatherInstance implements DisposableBean {
         }
 
         public Integer[] queueSize() {
-            return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
+            return new Integer[]{
+                    minorFileGatherActuator.elements().size(),
+                    majorFileGatherActuator.elements().size(),
+                    deadLetterFileGatherActuator.elements().size()
+            };
         }
 
         public List<String> deadFiles() {
-            return queueFiles(deadLetterQueue);
+            return queueFiles(deadLetterFileGatherActuator.elements());
         }
 
         public List<String> minorFiles() {
-            return queueFiles(minorQueue);
+            return queueFiles(minorFileGatherActuator.elements());
         }
 
         public List<String> majorFiles() {
-            return queueFiles(majorQueue);
+            return queueFiles(majorFileGatherActuator.elements());
         }
 
         public String startupTime() {
@@ -181,8 +169,8 @@ public class DataGatherInstance implements DisposableBean {
             return lastActiveTime.get();
         }
 
-        private static List<String> queueFiles(ConcurrentLinkedQueue<JobInfo> queue) {
-            return Arrays.stream(queue.toArray())
+        private static List<String> queueFiles(List<Object> queue) {
+            return queue.stream()
                     .filter(Objects::nonNull)
                     .map(o -> (JobInfo) o)
                     .map(jobInfo -> jobInfo.getFile().getName())
@@ -190,56 +178,16 @@ public class DataGatherInstance implements DisposableBean {
         }
     }
 
-
-    private interface Execute {
-
-        void exec() throws InterruptedException;
-    }
-
-    private void execute(Execute exec) {
+    private void minorFileGather(JobInfo jobInfo) {
         try {
-            monitor.refreshActiveTime();
-            exec.exec();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.error("Execute queue job failed.", e);
+            fileGather(jobInfo, (info, job) -> job.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
+        } catch (Exception e) {
+            log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName(), e);
+            addDeadLetterQueue(jobInfo);
         }
     }
 
-    public void executeMinorJob() {
-        execute(
-                () -> minorFileGatherThreadPool.execute(
-                        () -> doMinorFileGather(minorQueue.poll())
-                )
-        );
-    }
-
-    public void executeMajorJob() {
-        execute(
-                () -> majorFileGatherThreadPool.execute(
-                        () -> doMajorFileGather(majorQueue.poll())
-                )
-        );
-    }
-
-    public void executeDeadLetterJob() {
-        execute(
-                () -> deadLetterFileGatherThreadPool.execute(
-                        () -> {
-                            JobInfo jobInfo = deadLetterQueue.poll();
-                            if (Objects.nonNull(jobInfo)) {
-                                if (jobInfo.getFile().getSize() > properties.getCommonProperties().getMinorMajorThreshold()) {
-                                    doMajorFileGather(jobInfo);
-                                } else {
-                                    doMinorFileGather(jobInfo);
-                                }
-                            }
-                        }
-                )
-        );
-    }
-
-    private void doMajorFileGather(JobInfo jobInfo) {
+    private void majorFileGather(JobInfo jobInfo) {
         try {
             fileGather(jobInfo, (info, job) -> job.major(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
         } catch (Exception e) {
@@ -249,10 +197,12 @@ public class DataGatherInstance implements DisposableBean {
         }
     }
 
-    @FunctionalInterface
-    private interface JobFunction {
-
-        SyncFileInfoGather accept(JobInfo jobInfo, DataGatherJob dataGatherJob);
+    private void deadFileGather(JobInfo jobInfo) {
+        if (jobInfo.getFile().getSize() > properties.getCommonProperties().getMinorMajorThreshold()) {
+            majorFileGather(jobInfo);
+        } else {
+            minorFileGather(jobInfo);
+        }
     }
 
     private void fileGather(JobInfo jobInfo, JobFunction function) {
@@ -264,15 +214,6 @@ public class DataGatherInstance implements DisposableBean {
                     decideGatherResult(jobInfo, syncFileInfoGather, ftpClient);
                 }
         );
-    }
-
-    private void doMinorFileGather(JobInfo jobInfo) {
-        try {
-            fileGather(jobInfo, (info, job) -> job.minor(jobInfo.getDownloadPath(), jobInfo.getUploadPath()));
-        } catch (Exception e) {
-            log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName(), e);
-            addDeadLetterQueue(jobInfo);
-        }
     }
 
     private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather, IFTPClient ftpClient) throws IOException {
@@ -292,18 +233,22 @@ public class DataGatherInstance implements DisposableBean {
 
     private void addDeadLetterQueue(JobInfo jobInfo) {
         Integer retryCount = deadJobRetryTable.merge(jobInfo.toString(), 1, (ov, nv) -> ov < properties.getCommonProperties().getDeadRetry() ? ov + 1 : ov);
+        String gatheredNode = Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort());
         if (retryCount < properties.getCommonProperties().getDeadRetry()) {
-            deadLetterQueue.offer(jobInfo);
+            deadLetterFileGatherActuator.add(jobInfo);
             log.warn("Minor file to dead letter queue. filename = {}", jobInfo.getFile().getName());
-            executeDeadLetterJob();
-            DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
         } else {
             deadJobRetryTable.remove(jobInfo.toString());
             active.decrementAndGet();
             log.error("The retry count of the dead letter queue file has reached the upper limit. gather device = {}, file name = {}", gatherDevice, jobInfo.getFile().getName());
         }
+        DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(gatheredNode, jobInfo.getGatherDevice(), jobInfo.getFile().getName());
     }
 
+    @FunctionalInterface
+    private interface JobFunction {
 
+        SyncFileInfoGather accept(JobInfo jobInfo, DataGatherJob dataGatherJob);
+    }
 
 }
