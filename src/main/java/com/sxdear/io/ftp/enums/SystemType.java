@@ -12,7 +12,7 @@ public enum SystemType {
 
     UNIX_LINUX("/"),
 
-    WINDOWS("/");
+    WINDOWS("\\\\");
 
     private final String separator;
 

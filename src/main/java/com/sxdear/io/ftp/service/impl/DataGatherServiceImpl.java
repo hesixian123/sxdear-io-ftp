@@ -75,7 +75,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
 
         IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
                 ftpClient -> {
-                    ftpClient.changeAbsolutePath(scannerFilePath);
+                    ftpClient.changeAbsolutePath(FileUtils.pathTransform(Path.of(scannerFilePath), ftpClient.getHostType()));
                     Set<String> cacheFilenames = stringRedisTemplate.opsForSet().members(filenameKey);
                     List<FTPFile> files = filterFileInterceptor(ftpClient, scannerFilePath, dataGatherProperties, cacheFilenames);
 
