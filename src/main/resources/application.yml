@@ -37,11 +37,16 @@ data:
       max-total: 16
       max-wait: PT15S
     minio:
-      endpoint: http://43.139.38.23:9000
-      access-key: SQ0NBWr2wDNkwnP79C4u
-      secret-key: 0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF
-      bucket-name: hsx-minio
-      base-path: ${spring.profiles.active}/device/
+#      endpoint: http://43.139.38.23:9000
+#      access-key: SQ0NBWr2wDNkwnP79C4u
+#      secret-key: 0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF
+#      bucket-name: hsx-minio
+#      base-path: ${spring.profiles.active}/device/
+      endpoint: http://minio.minio.svc.cluster.local:9000
+      access-key: 6tE1JHUsahAE2ExP0znz
+      secret-key: G2UIydLCpUEO9DNpOPqy3k8RFZ07empdLEiATbYO
+      bucket-name: iot-device-file-dev
+      base-path: dev/device/
       base-chunk-size: 5MB
       pre-signature-url-expire-days: P7D
       connect:
@@ -76,13 +81,11 @@ spring:
     redis:
       host: 43.139.38.23
       port: 7379
-      password: root
   redis:
     redisson:
       config: |
         singleServerConfig:
           address: "redis://43.139.38.23:7379"
-          password: "root"
           connectionMinimumIdleSize: 10
           connectionPoolSize: 64
           idleConnectionTimeout: 10000
