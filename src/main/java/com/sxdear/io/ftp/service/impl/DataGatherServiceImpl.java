@@ -66,20 +66,20 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
 
     private void doDataGather(DataGatherProperties dataGatherProperties, FtpClientProperties ftpClientProperties, DataGatherJobParam jobParam, String gatherNode, String gatherDevice) {
         LocalDateTime now = LocalDateTime.now();
-        String filenameKey = formatKey(jobParam.getProductKey(), jobParam.getDeviceKey());
-        String scannerFilePath = FileUtils.formatPath(dataGatherProperties.getPath(), now);
-
-        Long period = switch (dataGatherProperties.getScheduleType()) {
-            case NORMAL -> computeNormalPeriod(dataGatherProperties.getFrequency().getTime(), dataGatherProperties.getFrequency().getUnit(), now);
-            case PROFESSIONAL -> computeProfessionalPeriod(dataGatherProperties.getFrequency().getCron(), now);
-        };
-
         IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
                 ftpClient -> {
+                    String filenameKey = formatKey(jobParam.getProductKey(), jobParam.getDeviceKey());
+                    String scannerFilePath = FileUtils.formatPath(dataGatherProperties.getPath(), now);
+
+                    Long period = switch (dataGatherProperties.getScheduleType()) {
+                        case NORMAL -> computeNormalPeriod(dataGatherProperties.getFrequency().getTime(), dataGatherProperties.getFrequency().getUnit(), now);
+                        case PROFESSIONAL -> computeProfessionalPeriod(dataGatherProperties.getFrequency().getCron(), now);
+                    };
+
                     ftpClient.changeAbsolutePath(FileUtils.pathTransform(Path.of(scannerFilePath), ftpClient.getHostType()));
                     Set<String> cacheFilenames = stringRedisTemplate.opsForSet().members(filenameKey);
                     List<FTPFile> files = filterFileInterceptor(ftpClient, scannerFilePath, dataGatherProperties, cacheFilenames);
-
+                    log.info("[{}] -> file size = {}", gatherDevice, files.size());
                     for (FTPFile file : files) {
                         boolean isGathers = CollectionUtils.isNotEmpty(cacheFilenames) ? cacheFilenames.contains(file.getName()) : Boolean.FALSE; // 是否已采集过
                         boolean isRenamePolicy = Objects.equals(dataGatherProperties.getDuplicateFilePolicy(), DuplicateFilePolicy.RENAME);

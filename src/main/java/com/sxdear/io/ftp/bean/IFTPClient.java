@@ -6,6 +6,7 @@ import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
 import com.sxdear.io.ftp.utils.FileUtils;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
@@ -36,9 +37,12 @@ public class IFTPClient extends FTPClient {
     private final FtpClientProperties properties;
     private final Object globalLock = new Object();
 
-    public SystemType getHostType() {
+    @Getter
+    private SystemType hostType;
+
+    public void setHostType() {
         try {
-            return SystemType.checkFTPSystemType(this.getSystemType());
+            this.hostType = SystemType.checkFTPSystemType(this.getSystemType());
         } catch (IOException e) {
             throw new IFTPException(e);
         }
