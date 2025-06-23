@@ -103,7 +103,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                                                 rename(file.getName(), now) :
                                                 file.getName()
                                 ),
-                                ftpClient.getHostType()
+                                SystemType.UNIX_LINUX
                         );
                         log.debug("[{}] -> gather policy = {}, download path = {}, upload path = {}, size = {}mb", gatherDevice, gatherPolicy, downloadPath, uploadPath, FileUtils.bytesToMB(file.getSize()));
                         gatherFile(

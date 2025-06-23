@@ -8,7 +8,7 @@ server:
 
 logging:
   level:
-    com.sxdear.io.ftp.*: INFO
+    com.sxdear.io.ftp.*: DEBUG
 
 data:
   gather:

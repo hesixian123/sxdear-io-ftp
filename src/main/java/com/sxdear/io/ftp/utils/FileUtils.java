@@ -24,11 +24,11 @@ public class FileUtils {
     }
 
     private static String pathToLinux(Path path) {
-        return path.toString().replace("\\", "/");
+        return path.toString().replace("\\", SystemType.UNIX_LINUX.getSeparator());
     }
 
     private static String pathToWindows(Path path) {
-        return path.toString().replace("/", "\\");
+        return path.toString().replace("/", SystemType.WINDOWS.getSeparator());
     }
 
 
