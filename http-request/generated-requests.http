@@ -57,7 +57,7 @@ Content-Type: application/json
     "path": "/home/2025/05/20/20250520",
     "filenameRegexes": ["*"],
     "duplicateFilePolicy": "RENAME",
-    "originFilePolicy": "NONE",
+    "originFilePolicy": "MOVE",
     "backFilePath": "/back"
   },
   "ftpClientProperties": {

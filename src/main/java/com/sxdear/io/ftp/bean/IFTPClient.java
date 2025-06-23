@@ -18,6 +18,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -249,16 +250,30 @@ public class IFTPClient extends FTPClient {
     }
 
     public void moveFile(String sourcePath, String targetPath) {
-        try {
-            boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
-            if (isRename) {
-                log.debug("Move file success. source path = {}, target path = {}", sourcePath, targetPath);
-            } else {
-                log.error("Move file failed. source path = {}, target path = {}, code = {}, cause = {}", sourcePath, targetPath, this.getReplyCode(), this.getReplyString());
-            }
-        } catch (IOException e) {
-            throw new IFTPException("Move file exception.", e);
+        Boolean isRename = Retryable.retryable(2, Duration.ofSeconds(5), 1.5, Boolean.FALSE::equals,
+                () -> {
+                    try {
+                        return this.doMove(sourcePath, targetPath);
+                    } catch (IOException e) {
+                        throw new IFTPException("Move file exception.", e);
+                    }
+                }
+        );
+        if (isRename) {
+            log.debug("Move file success. source path = {}, target path = {}", sourcePath, targetPath);
+        } else {
+            log.error("Move file failed. source path = {}, target path = {}, code = {}, cause = {}", sourcePath, targetPath, this.getReplyCode(), this.getReplyString());
         }
+    }
+
+    private Boolean doMove(String sourcePath, String targetPath) throws IOException {
+        boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
+        if (Boolean.FALSE.equals(isRename)) {
+            if (Objects.equals(this.hostType, SystemType.WINDOWS) && this.listFiles(targetPath).length > 0) {
+                this.deleteFile(targetPath);
+            }
+        }
+        return isRename;
     }
 
     public void copyFile(String sourcePath, String targetPath) {
