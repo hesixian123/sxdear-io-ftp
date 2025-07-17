@@ -16,6 +16,7 @@ public class JobInfo {
     private String uploadPath;
     private FTPFile file;
     private String gatherDevice;
+    private Long period;
 
     CompletableFuture<SyncFileInfoGather> future;
 
@@ -46,6 +47,11 @@ public class JobInfo {
 
     public JobInfo gatherDevice(String gatherDevice) {
         this.gatherDevice = gatherDevice;
+        return this;
+    }
+
+    public JobInfo period(Long period) {
+        this.period = period;
         return this;
     }
 

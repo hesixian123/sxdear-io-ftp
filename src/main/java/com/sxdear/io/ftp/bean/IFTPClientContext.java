@@ -6,6 +6,8 @@ import com.sxdear.io.ftp.config.ObjectPoolProperties;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.net.ProtocolCommandEvent;
+import org.apache.commons.net.ProtocolCommandListener;
 import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPClientConfig;
@@ -19,10 +21,13 @@ import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
 
@@ -33,10 +38,12 @@ public class IFTPClientContext {
     private static final Map<String, GenericObjectPool<IFTPClient>> FTP_CLIENT_FACTORY_POOLS = new ConcurrentHashMap<>();
     private static final Map<String, FtpClientProperties> FTP_CLIENT_PROPERTIES = new ConcurrentHashMap<>();
     private static ThreadPoolExecutor filePartThreadPool;
+    private static ObjectPoolProperties objectPoolProperties;
     private static GenericObjectPoolConfig<IFTPClient> defaultPoolConfig;
     private static ThreadPoolExecutor completableFutureThreadPool;
     private static IFTPProperties ftpProperties;
     private static Integer bufferSize;
+
 
     public static Map<String, GenericObjectPool<IFTPClient>> getFtpClientFactoryPools() {
         return FTP_CLIENT_FACTORY_POOLS;
@@ -49,18 +56,19 @@ public class IFTPClientContext {
             IFTPClientContext.ftpProperties = ftpProperties;
             IFTPClientContext.bufferSize = ftpProperties.getBufferSize().intValue();
 
+            IFTPClientContext.objectPoolProperties = objectPoolProperties;
             defaultPoolConfig = new GenericObjectPoolConfig<>();
-            defaultPoolConfig.setMaxIdle(objectPoolProperties.getMaxIdle());        // 最大对象数量（包括活跃和空闲对象）
-            defaultPoolConfig.setMinIdle(objectPoolProperties.getMinIdle());        // 空闲对象的最大数量，超出部分会被销毁
-            defaultPoolConfig.setMaxTotal(objectPoolProperties.getMaxTotal());      // 空闲对象的最小数量，默认值0
-            defaultPoolConfig.setTestOnBorrow(false);                               // 借出对象时是否验证其有效性
-            defaultPoolConfig.setTestOnReturn(false);                               // 归还对象时是否验证其有效性
-            defaultPoolConfig.setTestWhileIdle(true);                               // 空闲时是否定期验证对象有效性
-            defaultPoolConfig.setTimeBetweenEvictionRuns(Duration.ofSeconds(30));   // 空闲对象清理任务的执行间隔
-            defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));     // 对象空闲超过该时间会被强制销毁
-            defaultPoolConfig.setSoftMinEvictableIdleTime(Duration.ofSeconds(30));  // 对象空闲超过该时间会被销毁，空闲对象数超过 minIdle 时生效
-            defaultPoolConfig.setMaxWait(objectPoolProperties.getMaxWait());        // 获取对象的最大等待时间
-            defaultPoolConfig.setBlockWhenExhausted(true);                          // 当池耗尽时是否阻塞请求
+            defaultPoolConfig.setMaxIdle(objectPoolProperties.getMaxIdle());
+            defaultPoolConfig.setMinIdle(objectPoolProperties.getMinIdle());
+            defaultPoolConfig.setMaxTotal(objectPoolProperties.getMaxTotal());
+            defaultPoolConfig.setTestOnBorrow(false);
+            defaultPoolConfig.setTestOnReturn(false);
+            defaultPoolConfig.setTestWhileIdle(true);
+            defaultPoolConfig.setTimeBetweenEvictionRuns(Duration.ofSeconds(30));
+            defaultPoolConfig.setMinEvictableIdleTime(Duration.ofSeconds(120));
+            defaultPoolConfig.setSoftMinEvictableIdleTime(Duration.ofSeconds(30));
+            defaultPoolConfig.setMaxWait(objectPoolProperties.getMaxWait());
+            defaultPoolConfig.setBlockWhenExhausted(true);
 
             Runtime.getRuntime().addShutdownHook(
                     new Thread(
@@ -133,13 +141,13 @@ public class IFTPClientContext {
     }
 
     public static void ftpClientConfig(FTPClient client, FtpClientProperties clientProperties) throws IOException {
-        client.setDefaultTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));    // 设置控制通道和数据通道的默认超时阈值（毫秒）
-        client.setConnectTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));    // 指定建立TCP连接时的超时时间
-        client.setDataTimeout(ftpProperties.getReadTimeout());                                      // 数据通道传输时的每次I/O阻塞超时
-        client.setReceieveDataSocketBufferSize(bufferSize);                                         // 数据通道接收缓冲区大小（字节）
-        client.setSendDataSocketBufferSize(bufferSize);                                             // 数据通道发送缓冲区大小
-        client.setBufferSize(bufferSize);                                                           // 通道的缓冲区大小
-        client.setSendBufferSize(bufferSize);                                                       //
+        client.setDefaultTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));
+        client.setConnectTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));
+        client.setDataTimeout(ftpProperties.getReadTimeout());
+        client.setReceieveDataSocketBufferSize(bufferSize);
+        client.setSendDataSocketBufferSize(bufferSize);
+        client.setBufferSize(bufferSize);
+        client.setSendBufferSize(bufferSize);
         client.setReceiveBufferSize(bufferSize);
         client.configure(new FTPClientConfig(FTPClientConfig.SYST_UNIX));
 
@@ -147,15 +155,29 @@ public class IFTPClientContext {
         client.login(clientProperties.getUsername(), clientProperties.getPassword());
 
         client.setControlEncoding(clientProperties.getEncoding());
-        client.enterLocalPassiveMode();
+        clientProperties.getConnectMode().switching(client);
         client.setFileType(FTP.BINARY_FILE_TYPE);
         client.setRemoteVerificationEnabled(true);
         client.setKeepAlive(true);
-        client.setSoTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));         // 覆盖控制通道的读取超时设置
+        client.setSoTimeout(Math.toIntExact(ftpProperties.getConnectTimeout().toMillis()));
         client.setControlKeepAliveTimeout(Duration.ofSeconds(60));
         client.setControlKeepAliveReplyTimeout(Duration.ofSeconds(5));
-        client.setActivePortRange(30000, 35000);
-        client.setActiveExternalIPAddress("127.0.0.1");
+        client.setActivePortRange(ftpProperties.getActiveMode().getMinPort(), ftpProperties.getActiveMode().getMaxPort());
+
+        client.addProtocolCommandListener(
+                new ProtocolCommandListener() {
+
+                    @Override
+                    public void protocolCommandSent(ProtocolCommandEvent event) {
+                        log.debug("[DEBUG] Protocol command sent: {}", event.getMessage());
+                    }
+
+                    @Override
+                    public void protocolReplyReceived(ProtocolCommandEvent event) {
+                        log.debug("[DEBUG] Protocol reply received: {}", event.getMessage());
+                    }
+                }
+        );
     }
 
     public static GenericObjectPool<IFTPClient> ftpClientPoolStream(FtpClientProperties properties) {
@@ -188,9 +210,27 @@ public class IFTPClientContext {
     public static void ftpClientPoolFunction(FtpClientProperties properties, IOFunction function) {
         GenericObjectPool<IFTPClient> clientPool = IFTPClientContext.ftpClientPoolStream(properties);
         try {
-            IFTPClient client = clientPool.borrowObject();
-            clientPool.use(client);
-            doFtpClientPoolFunction(function, client, clientPool);
+            IFTPClient client = Retryable.retryableCompletableFuture(2, Duration.ofSeconds(5), 1.5,
+                    value -> Objects.isNull(value.join()),
+                    () -> CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return clientPool.borrowObject();
+                        } catch (NoSuchElementException e) {
+                            log.warn("Get FTP client object timeout. config timeout = {}s", objectPoolProperties.getMaxWait().toSecondsPart());
+                        } catch (SocketTimeoutException e) {
+                            log.warn("FTP client connect timeout. config timeout = {}s", ftpProperties.getConnectTimeout().toSecondsPart());
+                        } catch (Exception e) {
+                            log.error("FTP client connect error", e);
+                        }
+                        return null;
+                    })
+            );
+            if (Objects.nonNull(client)) {
+                clientPool.use(client);
+                doFtpClientPoolFunction(function, client, clientPool);
+            } else {
+                throw new IFTPException("No FTP connection was obtained.");
+            }
         } catch (Exception e) {
             throw new IFTPException(e);
         }

@@ -1,6 +1,7 @@
 package com.sxdear.io.ftp.config;
 
-import com.sxdear.io.ftp.exceptions.IFTPException;
+import com.sxdear.io.ftp.enums.FTPClientConnectMode;
+import com.sxdear.io.ftp.exceptions.IFTPClientException;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -21,6 +22,7 @@ public class FtpClientProperties {
     private String username;
     private String password;
     private String encoding;
+    private FTPClientConnectMode connectMode;
     private IFTPProperties commonProperties;
     public String getEncoding() {
         return StringUtils.isBlank(encoding) ? StandardCharsets.UTF_8.displayName() : validEncoding(encoding);
@@ -30,7 +32,7 @@ public class FtpClientProperties {
         try {
             return Charset.forName(encoding).displayName();
         } catch (Exception e) {
-            throw new IFTPException("Unsupported charset：" + encoding);
+            throw new IFTPClientException("不支持的编码格式：" + encoding);
         }
     }
 
@@ -40,6 +42,7 @@ public class FtpClientProperties {
         targetObject.username = this.username;
         targetObject.password = this.password;
         targetObject.encoding = this.encoding;
+        targetObject.connectMode = this.connectMode;
         return targetObject;
     }
 }

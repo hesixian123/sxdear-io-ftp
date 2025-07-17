@@ -24,7 +24,7 @@ public class ILock implements AutoCloseable {
 
     @Override
     public void close() {
-        if (Objects.nonNull(lock) && lock.isLocked() && lock.isHeldByCurrentThread()) {
+        if (Objects.nonNull(lock) && lock.isHeldByCurrentThread()) {
             lock.unlock();
         }
     }

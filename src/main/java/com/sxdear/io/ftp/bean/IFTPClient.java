@@ -1,10 +1,12 @@
 package com.sxdear.io.ftp.bean;
 
 import com.sxdear.io.ftp.config.FtpClientProperties;
+import com.sxdear.io.ftp.enums.SystemType;
 import com.sxdear.io.ftp.exceptions.IFTPException;
 import com.sxdear.io.ftp.interceptors.FileInterceptor;
 import com.sxdear.io.ftp.interceptors.FilterProperties;
 import com.sxdear.io.ftp.utils.FileUtils;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
@@ -16,6 +18,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +37,17 @@ public class IFTPClient extends FTPClient {
     private final ThreadPoolExecutor completableFutureThreadPool;
     private final FtpClientProperties properties;
     private final Object globalLock = new Object();
+
+    @Getter
+    private SystemType hostType;
+
+    public void setHostType() {
+        try {
+            this.hostType = SystemType.checkFTPSystemType(this.getSystemType());
+        } catch (IOException e) {
+            throw new IFTPException(e);
+        }
+    }
 
     public IFTPClient(FtpClientProperties properties, ThreadPoolExecutor filePartThreadPool, ThreadPoolExecutor completableFutureThreadPool) {
         this.properties = properties;
@@ -68,7 +82,7 @@ public class IFTPClient extends FTPClient {
         try {
             boolean isChangeOrigin = this.changeWorkingDirectory(originDir);
             if (isChangeOrigin) {
-                String[] dirs = targetDir.split("/");
+                String[] dirs = targetDir.split(this.getHostType().getSeparator());
                 for (String dir : dirs) {
                     if (StringUtils.isNotBlank(dir)) {
                         if (!this.changeWorkingDirectory(encodePath(dir))) {
@@ -89,7 +103,7 @@ public class IFTPClient extends FTPClient {
     }
 
     public void changeAbsolutePath(String targetDir) {
-        changeRelativePath("/", targetDir);
+        changeRelativePath(this.getHostType().getSeparator(), targetDir);
     }
 
     public CompletableFuture<Boolean> downloadFile(String downloadPath, OutputStream outputStream) {
@@ -236,16 +250,30 @@ public class IFTPClient extends FTPClient {
     }
 
     public void moveFile(String sourcePath, String targetPath) {
-        try {
-            boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
-            if (isRename) {
-                log.debug("Move file success. source path = {}, target path = {}", sourcePath, targetPath);
-            } else {
-                log.error("Move file failed. source path = {}, target path = {}, code = {}, cause = {}", sourcePath, targetPath, this.getReplyCode(), this.getReplyString());
-            }
-        } catch (IOException e) {
-            throw new IFTPException("Move file exception.", e);
+        Boolean isRename = Retryable.retryable(2, Duration.ofSeconds(5), 1.5, Boolean.FALSE::equals,
+                () -> {
+                    try {
+                        return this.doMove(sourcePath, targetPath);
+                    } catch (IOException e) {
+                        throw new IFTPException("Move file exception.", e);
+                    }
+                }
+        );
+        if (isRename) {
+            log.debug("Move file success. source path = {}, target path = {}", sourcePath, targetPath);
+        } else {
+            log.error("Move file failed. source path = {}, target path = {}, code = {}, cause = {}", sourcePath, targetPath, this.getReplyCode(), this.getReplyString());
         }
+    }
+
+    private Boolean doMove(String sourcePath, String targetPath) throws IOException {
+        boolean isRename = this.rename(encodePath(sourcePath), encodePath(targetPath));
+        if (Boolean.FALSE.equals(isRename)) {
+            if (Objects.equals(this.hostType, SystemType.WINDOWS) && this.listFiles(targetPath).length > 0) {
+                this.deleteFile(targetPath);
+            }
+        }
+        return isRename;
     }
 
     public void copyFile(String sourcePath, String targetPath) {

@@ -68,9 +68,14 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
         String filenameKey = formatKey(jobParam.getProductKey(), jobParam.getDeviceKey());
         String scannerFilePath = FileUtils.formatPath(dataGatherProperties.getPath(), now);
 
+        Long period = switch (dataGatherProperties.getScheduleType()) {
+            case NORMAL -> computeNormalPeriod(dataGatherProperties.getFrequency().getTime(), dataGatherProperties.getFrequency().getUnit(), now);
+            case PROFESSIONAL -> computeProfessionalPeriod(dataGatherProperties.getFrequency().getCron(), now);
+        };
+
         IFTPClientContext.ftpClientPoolFunction(ftpClientProperties,
                 ftpClient -> {
-                    ftpClient.changeAbsolutePath(scannerFilePath);
+                    ftpClient.changeAbsolutePath(FileUtils.pathTransform(Path.of(scannerFilePath), ftpClient.getHostType()));
                     Set<String> cacheFilenames = stringRedisTemplate.opsForSet().members(filenameKey);
                     List<FTPFile> files = filterFileInterceptor(ftpClient, scannerFilePath, dataGatherProperties, cacheFilenames);
 
@@ -89,7 +94,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                         String uploadPath = FileUtils.pathToLinux(
                                 Path.of(
                                         iMinioProperties.getBasePath(),
-                                        LocalDate.now().format(Constants.df),
+                                        LocalDate.now().format(Constants.ymd),
                                         jobParam.getProductKey(),
                                         jobParam.getDeviceKey(),
                                         isRenamePolicy && isGathers ?
@@ -113,7 +118,7 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
 
                     // 记录到缓存
                     Set<String> filenames = files.stream().map(FTPFile::getName).collect(Collectors.toSet());
-                    saveListWithExpire(filenameKey, gatherDevice, filenames, dataGatherProperties, now);
+                    saveListWithExpire(filenameKey, gatherDevice, filenames, period);
                 }
         );
 
@@ -143,7 +148,10 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
                     clearTempFile(gatherDevice, path, syncFileInfo);
                     log.info("[{}] -> Gather file finished. file = {}", gatherDevice, file.getName());
                     AsyncExecutorHandler.execute(
-                            () -> DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(gatherNode, gatherDevice, file.getName())
+                            () -> {
+                                DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(gatherNode, gatherDevice, file.getName());
+                                DataGatherMonitor.MonitorGatherFinishFiles.addMonitorFile(gatherNode, gatherDevice, file.getName());
+                            }
                     );
                 }
         );
@@ -209,33 +217,25 @@ public class DataGatherServiceImpl extends DataGatherServiceDependencyAutowire i
         );
     }
 
-    private void saveListWithExpire(String filenameKey, String gatherDevice, Collection<String> filenames, DataGatherProperties properties, LocalDateTime now) {
-        if (CollectionUtils.isNotEmpty(filenames)) {
-            Long period = switch (properties.getScheduleType()) {
-                case NORMAL -> computeNormalPeriod(properties.getFrequency().getTime(), properties.getFrequency().getUnit(), now);
-                case PROFESSIONAL -> computeProfessionalPeriod(properties.getFrequency().getCron(), now);
-            };
+    private void saveListWithExpire(String filenameKey, String gatherDevice, Collection<String> filenames, Long period) {
+        if (CollectionUtils.isNotEmpty(filenames) && period > 0) {
+            ILock.lock(redissonClient, gatherDevice,
+                    () -> stringRedisTemplate.execute(
+                            new SessionCallback<List<Object>>() {
 
-            if (period > 0) {
-                ILock.lock(redissonClient, gatherDevice,
-                        () -> stringRedisTemplate.execute(
-                                new SessionCallback<List<Object>>() {
-
-                                    @Override
-                                    public <K, V> List<Object> execute(@NonNull RedisOperations<K, V> operations) throws DataAccessException {
-                                        operations.multi();
-                                        stringRedisTemplate.opsForSet().add(filenameKey, filenames.toArray(String[]::new));
-                                        if (ftpCommonProperties.getExpireTimeRate() > 0) {
-                                            stringRedisTemplate.expire(filenameKey, (long) Math.ceil(period * ftpCommonProperties.getExpireTimeRate()), TimeUnit.SECONDS);
-                                        }
-                                        log.debug("Cache gather file name. key = {}, filenames = {}", filenameKey, filenames);
-                                        return operations.exec();
+                                @Override
+                                public <K, V> List<Object> execute(@NonNull RedisOperations<K, V> operations) throws DataAccessException {
+                                    operations.multi();
+                                    stringRedisTemplate.opsForSet().add(filenameKey, filenames.toArray(String[]::new));
+                                    if (ftpCommonProperties.getExpireTimeRate() > 0) {
+                                        stringRedisTemplate.expire(filenameKey, (long) Math.ceil(period * ftpCommonProperties.getExpireTimeRate()), TimeUnit.SECONDS);
                                     }
+                                    log.debug("Cache gather file name. key = {}, filenames = {}", filenameKey, filenames);
+                                    return operations.exec();
                                 }
-                        )
-                );
-
-            }
+                            }
+                    )
+            );
         }
     }
 

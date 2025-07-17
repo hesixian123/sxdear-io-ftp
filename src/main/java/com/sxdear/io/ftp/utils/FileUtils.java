@@ -1,5 +1,7 @@
 package com.sxdear.io.ftp.utils;
 
+import com.sxdear.io.ftp.enums.SystemType;
+
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -21,8 +23,20 @@ public class FileUtils {
         return Double.parseDouble(String.format("%.2f", mb));
     }
 
-    public static String pathToLinux(Path path) {
-        return path.toString().replace("\\", "/");
+    private static String pathToLinux(Path path) {
+        return path.toString().replace("\\", SystemType.UNIX_LINUX.getSeparator());
+    }
+
+    private static String pathToWindows(Path path) {
+        return path.toString().replace("/", SystemType.WINDOWS.getSeparator());
+    }
+
+
+    public static String pathTransform(Path path, SystemType systemType) {
+        return switch (systemType) {
+            case UNIX_LINUX -> pathToLinux(path);
+            case WINDOWS -> pathToWindows(path);
+        };
     }
 
 }

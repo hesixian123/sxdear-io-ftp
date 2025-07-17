@@ -1,8 +1,10 @@
 package com.sxdear.io.ftp.config;
 
 import com.sxdear.io.ftp.bean.DefaultThreadFactory;
+import com.sxdear.io.ftp.constants.Constants;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -43,6 +45,17 @@ public class ThreadPoolConfig {
                 new DefaultThreadFactory("minio-dispatcher-thread"),
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );
+    }
+
+    @Bean
+    public ThreadPoolTaskExecutor fluxPool() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(Constants.CORE);
+        executor.setMaxPoolSize(Constants.CORE);
+        executor.setQueueCapacity(Constants.DEFAULT_THREAD_POOL_SIZE);
+        executor.setThreadNamePrefix("monitor-flux-thread-");
+        executor.initialize();
+        return executor;
     }
 
 }

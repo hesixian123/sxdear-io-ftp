@@ -7,21 +7,34 @@ import com.sxdear.io.ftp.config.ThreadPoolProperties;
 import com.sxdear.io.ftp.constants.Constants;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 @Slf4j
-public class DataGatherInstance implements AutoCloseable {
+@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+public class DataGatherInstance implements DisposableBean {
+
+    private final AtomicBoolean enabled;
+    private final AtomicLong active;
 
     private final IMinioClient minioClient;
-    private final FtpClientProperties properties;
+    private FtpClientProperties properties;
+    private final ThreadPoolProperties threadPoolProperties;
 
     private final Map<String, Integer> deadJobRetryTable = new ConcurrentHashMap<>();
 
@@ -29,15 +42,80 @@ public class DataGatherInstance implements AutoCloseable {
     private final ConcurrentLinkedQueue<JobInfo> minorQueue = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<JobInfo> majorQueue = new ConcurrentLinkedQueue<>();
     private final Monitor monitor;
+    private String gatherNode;
+    private String gatherDevice;
+    private Long period;
 
-    private final ThreadPoolExecutor majorFileGatherThreadPool;
-    private final ThreadPoolExecutor minorFileGatherThreadPool;
-    private final ThreadPoolExecutor deadLetterFileGatherThreadPool;
+    private ThreadPoolExecutor majorFileGatherThreadPool;
+    private ThreadPoolExecutor minorFileGatherThreadPool;
+    private ThreadPoolExecutor deadLetterFileGatherThreadPool;
 
-    public DataGatherInstance(IMinioClient minioClient, FtpClientProperties properties, ThreadPoolProperties threadPoolProperties, String gatherDevice) {
+    public DataGatherInstance(ThreadPoolProperties threadPoolProperties, IMinioClient minioClient) {
+        this.enabled = new AtomicBoolean(true);
+        this.active = new AtomicLong(0);
+
+        this.monitor = new Monitor(LocalDateTime.now());
         this.minioClient = minioClient;
+        this.threadPoolProperties = threadPoolProperties;
+    }
+
+    public DataGatherInstance setProperties(FtpClientProperties properties) {
         this.properties = properties;
-        this.monitor = new Monitor();
+        return this;
+    }
+
+    public String gatherNode() {
+        return gatherNode;
+    }
+
+    public String gatherDevice() {
+        return gatherDevice;
+    }
+
+    public Long period() {
+        return period;
+    }
+
+    public boolean enabled() {
+        return enabled.get();
+    }
+
+    public boolean active() {
+        return active.get() > 0;
+    }
+
+    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
+        boolean isSubmit = switch (gatherPolicy) {
+            case MINOR -> minorQueue.offer(jobInfo);
+            case MAJOR -> majorQueue.offer(jobInfo);
+        };
+        if (isSubmit) {
+            active.getAndIncrement();
+        }
+        return isSubmit;
+    }
+
+    public Monitor monitor() {
+        return monitor;
+    }
+
+    @Override
+    public void destroy() {
+        log.info("[{}] -> Data gather instance is about to be destroyed.", gatherDevice);
+        enabled.set(false);
+        deadJobRetryTable.clear();
+        deadLetterQueue.clear();
+        minorQueue.clear();
+        majorQueue.clear();
+        majorFileGatherThreadPool.shutdown();
+        minorFileGatherThreadPool.shutdown();
+        deadLetterFileGatherThreadPool.shutdown();
+    }
+
+    public DataGatherInstance initialize(String gatherNode, String gatherDevice, Long period) {
+        this.gatherNode = gatherNode;
+        this.gatherDevice = gatherDevice;
+        this.period = period;
         ThreadPoolProperties.ThreadInfo minor = threadPoolProperties.getMinor();
         ThreadPoolProperties.ThreadInfo major = threadPoolProperties.getMajor();
         ThreadPoolProperties.ThreadInfo dead = threadPoolProperties.getDead();
@@ -62,22 +140,22 @@ public class DataGatherInstance implements AutoCloseable {
                 new DefaultThreadFactory(String.format("%s-%s", gatherDevice, "dead-thread")),
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );
-
-
-    }
-
-    public boolean submit(JobInfo jobInfo, DataGatherFactory.GatherPolicy gatherPolicy) {
-        return switch (gatherPolicy) {
-            case MINOR -> minorQueue.offer(jobInfo);
-            case MAJOR -> majorQueue.offer(jobInfo);
-        };
-    }
-
-    public Monitor monitor() {
-        return monitor;
+        return this;
     }
 
     public class Monitor {
+
+        private final LocalDateTime startupTime;
+
+        private final AtomicLong lastActiveTime = new AtomicLong(System.currentTimeMillis());
+
+        protected void refreshActiveTime() {
+            lastActiveTime.set(System.currentTimeMillis());
+        }
+
+        public Monitor(LocalDateTime startupTime) {
+            this.startupTime = startupTime;
+        }
 
         public Integer[] queueSize() {
             return new Integer[]{minorQueue.size(), majorQueue.size(), deadLetterQueue.size()};
@@ -95,6 +173,14 @@ public class DataGatherInstance implements AutoCloseable {
             return queueFiles(majorQueue);
         }
 
+        public String startupTime() {
+            return startupTime.format(Constants.ymd_hms_CHN);
+        }
+
+        public Long lastActiveTime() {
+            return lastActiveTime.get();
+        }
+
         private static List<String> queueFiles(ConcurrentLinkedQueue<JobInfo> queue) {
             return Arrays.stream(queue.toArray())
                     .filter(Objects::nonNull)
@@ -102,17 +188,6 @@ public class DataGatherInstance implements AutoCloseable {
                     .map(jobInfo -> jobInfo.getFile().getName())
                     .collect(Collectors.toList());
         }
-    }
-
-    @Override
-    public void close() {
-        deadJobRetryTable.clear();
-        deadLetterQueue.clear();
-        minorQueue.clear();
-        majorQueue.clear();
-        majorFileGatherThreadPool.shutdown();
-        minorFileGatherThreadPool.shutdown();
-        deadLetterFileGatherThreadPool.shutdown();
     }
 
 
@@ -123,6 +198,7 @@ public class DataGatherInstance implements AutoCloseable {
 
     private void execute(Execute exec) {
         try {
+            monitor.refreshActiveTime();
             exec.exec();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -200,6 +276,7 @@ public class DataGatherInstance implements AutoCloseable {
     }
 
     private void decideGatherResult(JobInfo jobInfo, SyncFileInfoGather syncFileInfoGather, IFTPClient ftpClient) throws IOException {
+        monitor.refreshActiveTime();
         if (Objects.nonNull(syncFileInfoGather)) {
             if (StringUtils.isBlank(syncFileInfoGather.getMinioUrl())) {
                 addDeadLetterQueue(jobInfo);
@@ -208,6 +285,7 @@ public class DataGatherInstance implements AutoCloseable {
                 }
             } else {
                 jobInfo.getFuture().complete(syncFileInfoGather.ftpClient(ftpClient));
+                active.decrementAndGet();
             }
         }
     }
@@ -221,7 +299,11 @@ public class DataGatherInstance implements AutoCloseable {
             DataGatherMonitor.MonitorGatheringFiles.removeMonitorFile(Constants.gatherNode(jobInfo.getAddress(), jobInfo.getPort()), jobInfo.getGatherDevice(), jobInfo.getFile().getName());
         } else {
             deadJobRetryTable.remove(jobInfo.toString());
+            active.decrementAndGet();
+            log.error("The retry count of the dead letter queue file has reached the upper limit. gather device = {}, file name = {}", gatherDevice, jobInfo.getFile().getName());
         }
     }
+
+
 
 }

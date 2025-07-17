@@ -56,6 +56,7 @@ public class IFTPProperties {
      * FTPClient 下载分片配置
      */
     private Part part;
+    private ActiveMode activeMode;
 
     public Double getExpireTimeRate() {
         if (Objects.isNull(expireTimeRate)) {
@@ -91,6 +92,10 @@ public class IFTPProperties {
 
     public Part getPart() {
         return Objects.isNull(part) ? new Part() : part;
+    }
+
+    public ActiveMode getActiveMode() {
+        return Objects.isNull(activeMode) ? new ActiveMode() : activeMode;
     }
 
     public Integer getDeadRetry() {
@@ -138,6 +143,22 @@ public class IFTPProperties {
             return Objects.isNull(retryMaxCount) ?
                     Constants.DEFAULT_FTP_RETRY_MAX_COUNT :
                     Math.max(retryMaxCount, Constants.DEFAULT_FTP_RETRY_MAX_COUNT);
+        }
+    }
+
+    @Setter
+    public static class ActiveMode {
+
+        private Integer minPort;
+
+        private Integer maxPort;
+
+        public Integer getMinPort() {
+            return Objects.isNull(minPort) ? Constants.DEFAULT_FTP_ACTIVE_MODEL_MIN_PORT : minPort;
+        }
+
+        public Integer getMaxPort() {
+            return Objects.isNull(maxPort) ? Constants.DEFAULT_FTP_ACTIVE_MODEL_MAX_PORT : maxPort;
         }
     }
 }

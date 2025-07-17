@@ -1,5 +1,10 @@
 server:
   port: 8384
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
 
 logging:
   level:
@@ -7,6 +12,8 @@ logging:
 
 data:
   gather:
+    monitor:
+      enabled: true
     thread-pool:
       minor:
         core: 2
@@ -30,11 +37,16 @@ data:
       max-total: 16
       max-wait: PT15S
     minio:
-      endpoint: http://43.139.38.23:9000
-      access-key: SQ0NBWr2wDNkwnP79C4u
-      secret-key: 0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF
-      bucket-name: hsx-minio
-      base-path: ${spring.profiles.active}/device/
+#      endpoint: http://43.139.38.23:9000
+#      access-key: SQ0NBWr2wDNkwnP79C4u
+#      secret-key: 0Dvh69zjkRAkXePifb14Vb6ir2SK21oSVDfB2SaF
+#      bucket-name: hsx-minio
+#      base-path: ${spring.profiles.active}/device/
+      endpoint: http://minio.minio.svc.cluster.local:9000
+      access-key: 6tE1JHUsahAE2ExP0znz
+      secret-key: G2UIydLCpUEO9DNpOPqy3k8RFZ07empdLEiATbYO
+      bucket-name: iot-device-file-dev
+      base-path: dev/device/
       base-chunk-size: 5MB
       pre-signature-url-expire-days: P7D
       request:
@@ -45,6 +57,9 @@ data:
         read-timeout: PT30S
         write-timeout: PT30S
         retries: 5
+      request:
+        max-requests: 50
+        max-requests-per-host: 4
     ftp:
       expire-time-rate: 1.5
       read-timeout: PT120S
@@ -69,13 +84,11 @@ spring:
     redis:
       host: 43.139.38.23
       port: 7379
-      password: root
   redis:
     redisson:
       config: |
         singleServerConfig:
           address: "redis://43.139.38.23:7379"
-          password: "root"
           connectionMinimumIdleSize: 10
           connectionPoolSize: 64
           idleConnectionTimeout: 10000
@@ -84,5 +97,5 @@ spring:
           retryAttempts: 3
           retryInterval: 1500
   
-
-
+  
+  
