@@ -67,7 +67,7 @@ Content-Type: application/json
     "username": "hsx",
     "password": "asdfZXCV1234..",
     "encoding": "UTF-8",
-    "connectMode": "PASV"
+    "connectMode": "ACTV"
   },
   "jobParam": {
     "deviceId": 1,
