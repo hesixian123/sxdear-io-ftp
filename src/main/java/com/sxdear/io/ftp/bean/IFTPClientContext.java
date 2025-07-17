@@ -163,7 +163,6 @@ public class IFTPClientContext {
         client.setControlKeepAliveTimeout(Duration.ofSeconds(60));
         client.setControlKeepAliveReplyTimeout(Duration.ofSeconds(5));
         client.setActivePortRange(ftpProperties.getActiveMode().getMinPort(), ftpProperties.getActiveMode().getMaxPort());
-        client.setActiveExternalIPAddress("127.0.0.1");
 
         client.addProtocolCommandListener(
                 new ProtocolCommandListener() {
