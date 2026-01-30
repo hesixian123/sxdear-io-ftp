@@ -63,7 +63,19 @@ public class IMinioClient extends MinioAsyncClient {
             if (Boolean.TRUE.equals(bucketExists.get())) {
                 this.properties = iMinioProperties;
             } else {
-                throw new IFTPException("Bucket does not exist, bucket: " + iMinioProperties.getBucketName());
+                CompletableFuture<Void> makeBucket = this.makeBucket(
+                        MakeBucketArgs.builder()
+                                .bucket(iMinioProperties.getBucketName())
+                                .build()
+                );
+                makeBucket.get();
+
+                bucketExists = this.bucketExists(BucketExistsArgs.builder().bucket(iMinioProperties.getBucketName()).build());
+                if (Boolean.TRUE.equals(bucketExists.get())) {
+                    this.properties = iMinioProperties;
+                } else {
+                    throw new IFTPException("Failed to create bucket: " + iMinioProperties.getBucketName());
+                }
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
