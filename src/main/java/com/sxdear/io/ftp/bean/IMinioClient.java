@@ -27,10 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.*;
 
 @Slf4j
 public class IMinioClient extends MinioAsyncClient {
@@ -58,29 +55,32 @@ public class IMinioClient extends MinioAsyncClient {
                         )
                         .build()
         );
+        this.properties = iMinioProperties;
         try {
             CompletableFuture<Boolean> bucketExists = this.bucketExists(BucketExistsArgs.builder().bucket(iMinioProperties.getBucketName()).build());
-            if (Boolean.TRUE.equals(bucketExists.get())) {
-                this.properties = iMinioProperties;
-            } else {
-                CompletableFuture<Void> makeBucket = this.makeBucket(
-                        MakeBucketArgs.builder()
-                                .bucket(iMinioProperties.getBucketName())
-                                .build()
-                );
-                makeBucket.get();
-
-                bucketExists = this.bucketExists(BucketExistsArgs.builder().bucket(iMinioProperties.getBucketName()).build());
-                if (Boolean.TRUE.equals(bucketExists.get())) {
-                    this.properties = iMinioProperties;
-                } else {
-                    throw new IFTPException("Failed to create bucket: " + iMinioProperties.getBucketName());
-                }
-            }
+            bucketExists.handle(
+                    (result, ex) -> {
+                        if (Objects.isNull(ex) && Boolean.FALSE.equals(result)) {
+                            try {
+                                CompletableFuture<Void> makeBucket = this.makeBucket(
+                                        MakeBucketArgs.builder()
+                                                .bucket(iMinioProperties.getBucketName())
+                                                .build()
+                                );
+                                makeBucket.get();
+                                log.info("Created bucket: {}", iMinioProperties.getBucketName());
+                            } catch (InsufficientDataException | InternalException | InvalidKeyException | IOException |
+                                     NoSuchAlgorithmException | XmlParserException | InterruptedException |
+                                     ExecutionException e) {
+                                throw new IFTPException("Failed to create bucket: " + iMinioProperties.getBucketName());
+                            }
+                        } else if (Objects.nonNull(ex)){
+                            log.error("Connect minio failed, bucket: {}", iMinioProperties.getBucketName());
+                        }
+                        return result;
+                    }
+            );
         } catch (Exception e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
             throw new IFTPException("Check bucket exception, bucket: " + iMinioProperties.getBucketName(), e);
         }
 
@@ -473,5 +473,42 @@ public class IMinioClient extends MinioAsyncClient {
                  | ServerException e) {
             throw new IFTPException(e);
         }
+    }
+
+    /**
+     * 生成预签名 URL 用于文件访问
+     * @param objectName MinIO中的对象名称（文件路径）
+     * @param expiry 过期时间（秒），默认使用配置中的天数
+     * @return 预签名 URL
+     */
+    public String getPresignedUrl(String objectName, Integer expiry) {
+        try {
+            GetPresignedObjectUrlArgs.Builder builder = GetPresignedObjectUrlArgs.builder()
+                    .method(Method.GET)
+                    .bucket(properties.getBucketName())
+                    .object(objectName);
+
+            // 如果未指定过期时间，使用配置中的默认值
+            if (expiry == null || expiry <= 0) {
+                builder.expiry(Math.toIntExact(properties.getPreSignatureUrlExpireDays().toDays()), TimeUnit.DAYS);
+            } else {
+                builder.expiry(expiry, TimeUnit.SECONDS);
+            }
+            return this.getPresignedObjectUrl(builder.build());
+        } catch (ErrorResponseException | InsufficientDataException | InternalException
+                 | InvalidKeyException | InvalidResponseException | IOException
+                 | NoSuchAlgorithmException | XmlParserException | ServerException e) {
+            log.error("Failed to generate pre signed URL: {}", objectName);
+        }
+        return StringUtils.EMPTY;
+    }
+
+    /**
+     * 生成预签名URL（使用默认过期时间）
+     * @param objectName MinIO中的对象名称（文件路径）
+     * @return 预签名 URL
+     */
+    public String getPresignedUrl(String objectName) {
+        return getPresignedUrl(objectName, null);
     }
 }
